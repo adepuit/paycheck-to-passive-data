@@ -21,9 +21,9 @@ export function parseChart(body) {
   };
 }
 
-// 4 significant digits: enough for RSI and returns, and keeps the file small.
-export function round4(v) {
-  return v == null || !isFinite(v) ? null : Number(v.toPrecision(4));
+// 6 significant digits: cents on prices up to $9,999, and no float noise (105.63999938964844 -> 105.64).
+export function roundPrice(v) {
+  return v == null || !isFinite(v) ? null : Number(v.toPrecision(6));
 }
 
 // series: { TICKER: parseChart output }. The file's date axis is SPY's last `windowDays`
@@ -39,7 +39,7 @@ export function toRsiData(series, groups, generated, windowDays = 400) {
     const at = new Map(s.dates.map((d, i) => [d, i]));
     const start = dates.findIndex((d) => d >= s.dates[0]);
     if (start < 0 || !dates.slice(start).some((d) => at.has(d))) continue;
-    const pick = (arr) => dates.slice(start).map((d) => (at.has(d) ? round4(arr[at.get(d)]) : null));
+    const pick = (arr) => dates.slice(start).map((d) => (at.has(d) ? roundPrice(arr[at.get(d)]) : null));
     tickers[sym] = { name: s.name, start, c: pick(s.close), a: pick(s.adjclose) };
   }
   return { generated, dates, groups, tickers };

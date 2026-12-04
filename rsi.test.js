@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseChart, toRsiData, validateRsiData, round4 } from './rsi.js';
+import { parseChart, toRsiData, validateRsiData, roundPrice } from './rsi.js';
 import { PAYERS, LEVERAGED } from './rsi-tickers.js';
 
 const chart = (ts, close, adj, meta = { shortName: 'Direxion Daily Semiconductor Bull 3X Shares' }) => ({
@@ -52,10 +52,11 @@ test('toRsiData aligns every ticker to SPY dates; shorter history gets start; mi
   assert.equal(validateRsiData(d), true);
 });
 
-test('round4 keeps 4 significant digits', () => {
-  assert.equal(round4(123.4567), 123.5);
-  assert.equal(round4(0.0123456), 0.01235);
-  assert.equal(round4(null), null);
+test('roundPrice keeps cents on any price and strips float noise', () => {
+  assert.equal(roundPrice(105.63999938964844), 105.64);
+  assert.equal(roundPrice(1444.25), 1444.25);
+  assert.equal(roundPrice(2.34567891), 2.34568);
+  assert.equal(roundPrice(null), null);
 });
 
 test('validateRsiData rejects wrong shapes', () => {
