@@ -38,10 +38,29 @@ A run takes about 7 minutes (the free tier allows 5 requests/minute). If it fail
 `dividends.json` keeps its last-good contents, earnings still update, and the run
 shows red.
 
+## RSI prices
+
+A separate workflow (`rsi.yml`, each weekday at 22:30 UTC, after the US close) writes
+`rsi.json` for the site's **RSI Dip Scanner**: the last 400 trading days of daily closes
+(`c`, split-adjusted) and dividend-adjusted closes (`a`) for the site's well-known dividend
+payers (`PAYERS` in `rsi-tickers.js`) and 20 popular leveraged ETFs (`LEVERAGED`). The page
+computes RSI itself. Dates come from SPY's trading days; each ticker is aligned to them from
+its `start` index.
+
+Source is **Yahoo Finance's keyless chart endpoint** (no account or key; unofficial). A ticker
+that fails is left out; if SPY or TQQQ fails, or more than 10% of tickers do, the run fails red
+(GitHub emails the repo owner), `rsi.json` keeps its last-good contents, and the site page says
+the data is unavailable once it's more than 4 days old. To pause it without touching earnings:
+`gh workflow disable rsi`.
+
+`PAYERS` is a copy of `POPULAR` in the site repo (`src/lib/dividends.js`): when a payer is
+added there, add it here too (the page shows "no data" for it until then).
+
 ## Develop
 - `npm test` — unit tests for the transform and both source adapters.
 - `npm run fetch` — fetch live data locally (keyless Nasdaq by default).
 - `EARNINGS_SOURCE=finnhub FINNHUB_API_KEY=xxx npm run fetch` — via Finnhub.
 - `POLYGON_API_KEY=xxx npm run fetch:dividends` — fetch dividends locally.
+- `npm run fetch:rsi` — fetch RSI prices locally (keyless, about a minute).
 
 Edit the watched companies in `watchlist.js`.
