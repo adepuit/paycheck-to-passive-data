@@ -76,7 +76,8 @@ const okTime = (s) => typeof s === 'string' && !Number.isNaN(Date.parse(s));
 const okRow = (r) => Array.isArray(r) && r.length === 6 && r.slice(0, 3).every(Number.isFinite);
 const okExDiv = (x) => x === null || (x && ISO_DAY.test(x.date) && Number.isFinite(x.amount) && typeof x.est === 'boolean');
 const okEarnings = (x) => x === undefined || x === null || (x && ISO_DAY.test(x.date) && typeof x.est === 'boolean');
-const okTicker = (t) => t && t.price > 0 && okTime(t.asOf) && Number.isFinite(t.divYield) && t.divYield >= 0 &&
+const okName = (n) => n === undefined || (typeof n === 'string' && n.length > 0);
+const okTicker = (t) => t && t.price > 0 && okName(t.name) && okTime(t.asOf) && Number.isFinite(t.divYield) && t.divYield >= 0 &&
   okExDiv(t.nextExDiv) && okEarnings(t.nextEarnings) && Array.isArray(t.expiries) &&
   t.expiries.every((e) => e && ISO_DAY.test(e.date) && Array.isArray(e.puts) && e.puts.every(okRow));
 

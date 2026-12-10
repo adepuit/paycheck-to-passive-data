@@ -99,3 +99,10 @@ test('validatePutsData: nextEarnings may be absent, null or {date, est}; anythin
   assert.equal(validatePutsData(feed({ date: 'Feb 9', est: true })), false);
   assert.equal(validatePutsData(feed({ date: '2027-02-09' })), false);
 });
+
+test('validatePutsData: name may be absent or a string', () => {
+  const feed = (name) => ({ generated: '2026-12-09T21:00:00Z', rate: 0.04, tickers: { NVDA: { price: 180, asOf: '2026-12-09T21:00:00Z', divYield: 0, nextExDiv: null, ...(name === undefined ? {} : { name }), expiries: [] } } });
+  assert.equal(validatePutsData(feed(undefined)), true);
+  assert.equal(validatePutsData(feed('NVIDIA')), true);
+  assert.equal(validatePutsData(feed(42)), false);
+});

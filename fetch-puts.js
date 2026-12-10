@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { PAYERS } from './rsi-tickers.js';
+import { PUT_TICKERS } from './puts-tickers.js';
 import { pickExpiries, trimPuts, quotesAlive, nextExDiv, nextEarnings, validatePutsData } from './puts.js';
 
 // Yahoo's options endpoint is unofficial and needs a cookie + crumb (fc.yahoo.com sets the
@@ -112,7 +112,7 @@ async function fetchRate(getJson) {
 // Fetches every ticker in turn. A ticker that fails (bad response, dead quotes) is left out and
 // logged; the run fails if the crumb can't be had or more than 10% of tickers fail, so a
 // mostly-broken run never replaces a good file.
-export async function fetchAll(tickers, { fetchImpl = fetch, sleep = defaultSleep, now = Date.now(), declared = [] } = {}) {
+export async function fetchAll(tickers, { fetchImpl = fetch, sleep = defaultSleep, now = Date.now(), declared = [], names = {} } = {}) {
   const { session, getJson } = client(fetchImpl, sleep);
   await session();
   const rate = await fetchRate(getJson);
@@ -122,6 +122,7 @@ export async function fetchAll(tickers, { fetchImpl = fetch, sleep = defaultSlee
     await sleep(GAP_MS);
     try {
       out[t] = await fetchTicker(t, { getJson, sleep, now, declared });
+      if (names[t]) out[t].name = names[t];
     } catch (err) {
       if (err.message === 'No Yahoo crumb') throw err;
       console.warn(t, err.message);
@@ -140,7 +141,7 @@ async function main() {
     console.warn('dividends.json:', err.message);
   }
   const started = Date.now();
-  const { tickers, failed, rate } = await fetchAll(Object.keys(PAYERS), { declared });
+  const { tickers, failed, rate } = await fetchAll(Object.keys(PUT_TICKERS), { declared, names: PUT_TICKERS });
   const d = { generated: new Date().toISOString(), rate, tickers };
   if (!validatePutsData(d)) throw new Error('puts.json failed validation; not written');
   writeFileSync(OUT, JSON.stringify(d));

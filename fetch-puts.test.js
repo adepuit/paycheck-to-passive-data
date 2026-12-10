@@ -72,3 +72,9 @@ test('fetchAll: a thin expiry with no live bids near the money does not drop the
   assert.equal(r.tickers.CSCO.expiries.length, 4);
   assert.deepEqual(r.tickers.CSCO.expiries[2].puts, []); // nothing bid in that expiry
 });
+
+test('fetchAll: names from the ticker list go into the feed', async () => {
+  const r = await fetchAll(['KO'], { ...opts(stub()), names: { KO: 'Coca-Cola' } });
+  assert.equal(r.tickers.KO.name, 'Coca-Cola');
+  assert.equal((await fetchAll(['KO'], opts(stub()))).tickers.KO.name, undefined);
+});
