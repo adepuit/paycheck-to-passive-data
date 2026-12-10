@@ -62,12 +62,22 @@ export function nextExDiv(history, declared, todayIso) {
   return { date: isoOf(next), amount: h.at(-1).amount, est: true };
 }
 
+// The next earnings report from the options quote: New York date, and whether Yahoo marks it
+// estimated. Null when Yahoo has none (ETFs) or it is before today.
+export function nextEarnings(q, todayIso) {
+  const ts = q.earningsTimestampStart ?? q.earningsTimestamp;
+  if (!Number.isFinite(ts)) return null;
+  const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date(ts * 1000));
+  return date < todayIso ? null : { date, est: q.isEarningsDateEstimate === true };
+}
+
 const ISO_DAY = /^\d{4}-\d\d-\d\d$/;
 const okTime = (s) => typeof s === 'string' && !Number.isNaN(Date.parse(s));
 const okRow = (r) => Array.isArray(r) && r.length === 6 && r.slice(0, 3).every(Number.isFinite);
 const okExDiv = (x) => x === null || (x && ISO_DAY.test(x.date) && Number.isFinite(x.amount) && typeof x.est === 'boolean');
+const okEarnings = (x) => x === undefined || x === null || (x && ISO_DAY.test(x.date) && typeof x.est === 'boolean');
 const okTicker = (t) => t && t.price > 0 && okTime(t.asOf) && Number.isFinite(t.divYield) && t.divYield >= 0 &&
-  okExDiv(t.nextExDiv) && Array.isArray(t.expiries) &&
+  okExDiv(t.nextExDiv) && okEarnings(t.nextEarnings) && Array.isArray(t.expiries) &&
   t.expiries.every((e) => e && ISO_DAY.test(e.date) && Array.isArray(e.puts) && e.puts.every(okRow));
 
 // Shape check before puts.json is written (the site page runs the same rules).

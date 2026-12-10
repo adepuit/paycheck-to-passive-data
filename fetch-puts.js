@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { PAYERS } from './rsi-tickers.js';
-import { pickExpiries, trimPuts, quotesAlive, nextExDiv, validatePutsData } from './puts.js';
+import { pickExpiries, trimPuts, quotesAlive, nextExDiv, nextEarnings, validatePutsData } from './puts.js';
 
 // Yahoo's options endpoint is unofficial and needs a cookie + crumb (fc.yahoo.com sets the
 // cookie, getcrumb returns the crumb). If it starts refusing, this fails red and the last-good
@@ -93,6 +93,7 @@ async function fetchTicker(t, { getJson, sleep, now, declared }) {
     asOf: new Date((q.regularMarketTime || now / 1000) * 1000).toISOString(),
     divYield: Math.round(((q.dividendYield ?? 0) / 100) * 10000) / 10000,
     nextExDiv: nextExDiv(history, declared.filter((d) => d.symbol === t), new Date(now).toISOString().slice(0, 10)),
+    nextEarnings: nextEarnings(q, new Date(now).toISOString().slice(0, 10)),
     expiries,
   };
 }

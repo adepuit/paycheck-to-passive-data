@@ -7,7 +7,7 @@ const day = (iso) => Date.parse(iso + 'T00:00:00Z') / 1000;
 const EXPS = ['2026-12-18', '2026-12-24', '2027-01-08', '2027-03-19'].map(day);
 const yp = (strike, bid) => ({ strike, bid, ask: bid + 0.1, openInterest: 5, volume: 1, impliedVolatility: 0.3 });
 const chain = (dead) => ({ optionChain: { result: [{
-  quote: { regularMarketPrice: 100, regularMarketTime: NOW / 1000, dividendYield: 2.5 },
+  quote: { regularMarketPrice: 100, regularMarketTime: NOW / 1000, dividendYield: 2.5, earningsTimestampStart: day('2027-01-26') + 48600, isEarningsDateEstimate: false },
   expirationDates: EXPS, options: [{ puts: [yp(90, dead ? 0 : 1), yp(95, dead ? 0 : 2), yp(100, dead ? 0 : 3)] }] }] } });
 const divs = { chart: { result: [{ events: { dividends: {
   a: { date: day('2026-06-15'), amount: 0.5 }, b: { date: day('2026-09-15'), amount: 0.5 } } } }] } };
@@ -42,6 +42,7 @@ test('fetchAll: builds ticker entries with 4 expiries, yield, ex-div and rate', 
   assert.equal(ko.expiries.length, 4);
   assert.deepEqual(ko.expiries[0].puts.map((p) => p[0]), [90, 95, 100]);
   assert.equal(ko.nextExDiv.est, true);
+  assert.deepEqual(ko.nextEarnings, { date: '2027-01-26', est: false });
   assert.equal(r.rate, 0.0431);
 });
 

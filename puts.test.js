@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { pickExpiries, trimPuts, quotesAlive, nextExDiv, validatePutsData } from './puts.js';
+import { pickExpiries, trimPuts, quotesAlive, nextExDiv, nextEarnings, validatePutsData } from './puts.js';
 
 const day = (iso) => Date.parse(iso + 'T00:00:00Z') / 1000; // Yahoo epochs are 00:00 UTC of the date
 
@@ -77,4 +77,25 @@ test('quotesAlive: a live chain with unbid far strikes still counts (KO, Dec 10 
   const ko = [[82.5, 0], [84, 0], [85, 0.01], [86, 0], [87, 0], [88, 0], [89, 0], [90, 0.05], [92, 0.17], [94, 0.44], [95, 0.75],
     [96, 1.09], [97, 1.52], [98, 2.05], [99, 2.69], [100, 3.55], [60, 0], [65, 0], [70, 0], [75, 0], [80, 0]].map(([k, b]) => yp(k, b, b + 0.05));
   assert.equal(quotesAlive(ko, 96.08), true);
+});
+
+test('nextEarnings: New York date of the next report, estimated flag, null when past or absent', () => {
+  const ts = (iso) => Date.parse(iso) / 1000;
+  // JNJ on Dec 10 2026: confirmed Jan 26 before the open
+  assert.deepEqual(nextEarnings({ earningsTimestampStart: ts('2027-01-26T13:30:00Z'), isEarningsDateEstimate: false }, '2026-12-10'), { date: '2027-01-26', est: false });
+  // KO: Yahoo's estimate
+  assert.deepEqual(nextEarnings({ earningsTimestampStart: ts('2027-02-09T13:30:00Z'), isEarningsDateEstimate: true }, '2026-12-10'), { date: '2027-02-09', est: true });
+  // 00:30 UTC is 7:30 PM the evening before in New York
+  assert.equal(nextEarnings({ earningsTimestampStart: ts('2027-01-27T00:30:00Z') }, '2026-12-10').date, '2027-01-26');
+  assert.equal(nextEarnings({ earningsTimestampStart: ts('2026-10-27T12:30:00Z') }, '2026-12-10'), null);
+  assert.equal(nextEarnings({}, '2026-12-10'), null); // ETFs have none
+});
+
+test('validatePutsData: nextEarnings may be absent, null or {date, est}; anything else fails', () => {
+  const feed = (ne) => ({ generated: '2026-12-09T21:00:00Z', rate: 0.04, tickers: { KO: { price: 70, asOf: '2026-12-09T21:00:00Z', divYield: 0.029, nextExDiv: null, ...(ne === undefined ? {} : { nextEarnings: ne }), expiries: [] } } });
+  assert.equal(validatePutsData(feed(undefined)), true);
+  assert.equal(validatePutsData(feed(null)), true);
+  assert.equal(validatePutsData(feed({ date: '2027-02-09', est: true })), true);
+  assert.equal(validatePutsData(feed({ date: 'Feb 9', est: true })), false);
+  assert.equal(validatePutsData(feed({ date: '2027-02-09' })), false);
 });

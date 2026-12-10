@@ -62,7 +62,8 @@ A third workflow (`puts.yml`, each weekday at 21:15 UTC, after the US close; Git
 starts scheduled runs hours late, which is fine because quotes hold overnight) writes `puts.json` for the site's **Cash-Secured Put Planner**:
 for each ticker in `PAYERS`, the price, quote time (`asOf`), dividend yield, next ex-dividend
 date (`nextExDiv`: declared from `dividends.json` when there is one, else estimated from Yahoo's
-dividend history, `est: true`), and puts at the expiries nearest 7, 14, 30 and 90 days. Each put
+dividend history, `est: true`), the next earnings date (`nextEarnings`: `{date, est}` from the
+options quote, New York date; `null` for ETFs), and puts at the expiries nearest 7, 14, 30 and 90 days. Each put
 is `[strike, bid, ask, openInterest, volume, yahooIV]`, strikes 50%-105% of the price with a bid.
 `rate` is the 13-week T-bill yield (^IRX), 4% if it can't be read. The page does the math.
 
