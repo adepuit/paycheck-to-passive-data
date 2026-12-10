@@ -15,7 +15,7 @@ const irx = { chart: { result: [{ indicators: { quote: [{ close: [4.2, 4.31] }] 
 const res = (status, body, cookies = []) => ({ ok: status < 300, status, json: async () => body, text: async () => body,
   headers: { getSetCookie: () => cookies } });
 
-function stub({ dead = [], bad = [], crumbExpiresAfter = Infinity } = {}) {
+function stub({ dead = [], bad = [], crumbExpiresAfter = Infinity, deadDates = [] } = {}) {
   const calls = { crumb: 0, options: 0 };
   const fetchImpl = async (url) => {
     if (url.startsWith('https://fc.yahoo.com')) return res(404, '', ['A3=d; path=/']);
@@ -26,7 +26,8 @@ function stub({ dead = [], bad = [], crumbExpiresAfter = Infinity } = {}) {
     calls.options++;
     if (calls.options > crumbExpiresAfter && url.includes('crumb=CR1')) return res(401, {});
     if (bad.includes(t)) return res(404, {});
-    return res(200, chain(dead.includes(t)));
+    const date = Number(new URL(url).searchParams.get('date'));
+    return res(200, chain(dead.includes(t) || deadDates.includes(date)));
   };
   return { fetchImpl, calls };
 }
@@ -62,4 +63,11 @@ test('fetchAll: rate falls back to 4% when ^IRX fails', async () => {
   const s = stub();
   const f = async (url, o) => url.includes('%5EIRX') ? res(500, {}) : s.fetchImpl(url, o);
   assert.equal((await fetchAll(['KO'], { ...opts(s), fetchImpl: f })).rate, 0.04);
+});
+
+test('fetchAll: a thin expiry with no live bids near the money does not drop the ticker', async () => {
+  const r = await fetchAll(['CSCO'], opts(stub({ deadDates: [EXPS[2]] })));
+  assert.deepEqual(r.failed, []);
+  assert.equal(r.tickers.CSCO.expiries.length, 4);
+  assert.deepEqual(r.tickers.CSCO.expiries[2].puts, []); // nothing bid in that expiry
 });

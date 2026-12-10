@@ -66,15 +66,20 @@ async function fetchTicker(t, { getJson, sleep, now, declared }) {
   const q = base?.quote;
   if (!q || !(q.regularMarketPrice > 0)) throw new Error('no quote');
   const price = q.regularMarketPrice;
+  // A wiped market (holiday, quotes cleared) kills every expiry at once; a thin chain can have
+  // one expiry with no strikes or bids near the money (CSCO, NOBL on Dec 10 2026). So the ticker
+  // fails only when no expiry has live quotes; a dead expiry is kept with whatever is bid.
   const expiries = [];
+  let alive = false;
   for (const e of pickExpiries(base.expirationDates || [], now)) {
     await sleep(GAP_MS);
     const r = (await getJson(`/v7/finance/options/${sym}?date=${e}`, true)).optionChain?.result?.[0];
     const puts = r?.options?.[0]?.puts || [];
-    if (!quotesAlive(puts, price)) throw new Error(`dead quotes on ${isoDay(e)}`);
+    if (quotesAlive(puts, price)) alive = true;
     expiries.push({ date: isoDay(e), puts: trimPuts(puts, price) });
   }
   if (!expiries.length) throw new Error('no expiries');
+  if (!alive) throw new Error('dead quotes on every expiry');
   let history = [];
   try {
     await sleep(GAP_MS);
