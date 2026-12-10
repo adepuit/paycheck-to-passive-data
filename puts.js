@@ -1,11 +1,11 @@
 // Cash-secured puts feed: pure helpers, shared by fetch-puts.js and tests.
 
 const DAY_MS = 86400000;
-export const TARGET_DAYS = [7, 14, 30, 90];
+export const TARGET_DAYS = [7, 14, 30, 45, 60, 90];
 
 const utcDate = (ms) => new Date(ms).toISOString().slice(0, 10);
 
-// Yahoo expiry epochs (00:00 UTC of the expiry date) nearest to 7, 14, 30 and 90 days from now.
+// Yahoo expiry epochs (00:00 UTC of the expiry date) nearest to 7, 14, 30, 45, 60 and 90 days from now.
 // Expiries on or before today are skipped; thin monthly-only chains dedupe to fewer.
 export function pickExpiries(epochs, nowMs) {
   const today = utcDate(nowMs);
