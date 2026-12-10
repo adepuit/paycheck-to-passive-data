@@ -39,3 +39,23 @@ export function quotesAlive(puts, price) {
   const near = puts.filter((p) => inRange(p, price));
   return near.length > 0 && near.filter((p) => p.bid > 0).length / near.length >= 0.5;
 }
+
+const dayNum = (iso) => Date.parse(iso + 'T00:00:00Z') / DAY_MS;
+const isoOf = (n) => new Date(n * DAY_MS).toISOString().slice(0, 10);
+
+// Next ex-dividend date. A declared future one (from dividends.json) wins; otherwise the last
+// ex-date plus the median gap between the last few, rolled forward past today, with the last
+// amount. null without a declared date and fewer than 2 past ones.
+export function nextExDiv(history, declared, todayIso) {
+  const fut = declared.filter((d) => d.exDate >= todayIso).sort((a, b) => (a.exDate < b.exDate ? -1 : 1));
+  if (fut.length) return { date: fut[0].exDate, amount: fut[0].amount, est: false };
+  const h = [...history].sort((a, b) => (a.date < b.date ? -1 : 1)).slice(-5);
+  if (h.length < 2) return null;
+  const gaps = h.slice(1).map((x, i) => dayNum(x.date) - dayNum(h[i].date)).sort((a, b) => a - b);
+  const gap = gaps[Math.floor((gaps.length - 1) / 2)];
+  if (!(gap > 0)) return null;
+  const today = dayNum(todayIso);
+  let next = dayNum(h.at(-1).date) + gap;
+  while (next < today) next += gap;
+  return { date: isoOf(next), amount: h.at(-1).amount, est: true };
+}

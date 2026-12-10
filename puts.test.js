@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { pickExpiries, trimPuts, quotesAlive } from './puts.js';
+import { pickExpiries, trimPuts, quotesAlive, nextExDiv } from './puts.js';
 
 const day = (iso) => Date.parse(iso + 'T00:00:00Z') / 1000; // Yahoo epochs are 00:00 UTC of the date
 
@@ -35,4 +35,25 @@ test('quotesAlive: false when fewer than half of in-range puts have a bid', () =
   assert.equal(quotesAlive([yp(90, 1, 1.1), yp(95, 0, 0), yp(100, 0, 0)], 100), false); // 1 of 3
   assert.equal(quotesAlive([yp(90, 1, 1.1), yp(95, 2, 2.1), yp(100, 0, 0)], 100), true); // 2 of 3
   assert.equal(quotesAlive([yp(10, 1, 1.1)], 100), false); // nothing in range
+});
+
+const h = (pairs) => pairs.map(([date, amount]) => ({ date, amount }));
+
+test('nextExDiv: declared future ex-date wins', () => {
+  const hist = h([['2026-06-15', 0.53], ['2026-09-15', 0.53], ['2026-12-01', 0.53]]);
+  assert.deepEqual(nextExDiv(hist, [{ exDate: '2027-03-13', amount: 0.55 }], '2026-12-09'),
+    { date: '2027-03-13', amount: 0.55, est: false });
+});
+
+test('nextExDiv: estimated as last + median gap, rolled past today', () => {
+  // SCHD-like: gaps 105, 91, 91 -> median 91; Sep 23 + 91 = Dec 23
+  const hist = h([['2025-12-10', 0.278], ['2026-03-25', 0.257], ['2026-06-24', 0.253], ['2026-09-23', 0.267]]);
+  assert.deepEqual(nextExDiv(hist, [], '2026-12-09'), { date: '2026-12-23', amount: 0.267, est: true });
+  // monthly, last one long past: keep adding the gap until on/after today
+  const m = h([['2026-08-01', 0.3], ['2026-09-01', 0.3], ['2026-10-01', 0.3]]);
+  assert.equal(nextExDiv(m, [], '2026-12-09').date >= '2026-12-09', true);
+});
+
+test('nextExDiv: past declared dates ignored; under 2 history points and nothing declared -> null', () => {
+  assert.equal(nextExDiv(h([['2026-09-15', 0.5]]), [{ exDate: '2026-12-01', amount: 0.5 }], '2026-12-09'), null);
 });
