@@ -19,3 +19,23 @@ export function pickExpiries(epochs, nowMs) {
   }
   return [...picked].sort((a, b) => a - b);
 }
+
+const LO = 0.5, HI = 1.05;
+const inRange = (p, price) => p.strike >= LO * price && p.strike <= HI * price;
+const round = (v, dp) => (v == null || !Number.isFinite(v) ? null : Math.round(v * 10 ** dp) / 10 ** dp);
+
+// Yahoo put objects -> [strike, bid, ask, openInterest, volume, yahooIV] rows, strikes 50%-105%
+// of the price with a live bid, sorted by strike.
+export function trimPuts(puts, price) {
+  return puts
+    .filter((p) => inRange(p, price) && p.bid > 0)
+    .map((p) => [p.strike, p.bid, p.ask, p.openInterest ?? 0, p.volume ?? 0, round(p.impliedVolatility, 4)])
+    .sort((a, b) => a[0] - b[0]);
+}
+
+// False when the chain looks wiped (market closed, holiday): fewer than half of the puts in
+// range have a bid, or none are in range.
+export function quotesAlive(puts, price) {
+  const near = puts.filter((p) => inRange(p, price));
+  return near.length > 0 && near.filter((p) => p.bid > 0).length / near.length >= 0.5;
+}
