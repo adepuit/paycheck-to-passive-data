@@ -1,0 +1,45 @@
+name: puts
+on:
+  workflow_dispatch:
+  push:
+    branches: [puts-feed]   # temporary: lets the branch run before merge (dispatch needs master)
+permissions:
+  contents: write
+# Its own group: sharing another workflow's would let a queued run of one cancel a pending run
+# of the other. The workflows touch different files, so a push race is fixed by pull --rebase + retry.
+concurrency:
+  group: puts
+  cancel-in-progress: false
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Fetch put chains
+        run: node fetch-puts.js
+      - name: Upload puts.json (branch runs)
+        if: github.event_name == 'push'
+        uses: actions/upload-artifact@v4
+        with:
+          name: puts-json
+          path: puts.json
+      - name: Commit if changed
+        if: github.event_name != 'push'
+        run: |
+          git add puts.json
+          if ! git diff --cached --quiet; then
+            git config user.name "earnings-bot"
+            git config user.email "actions@github.com"
+            git commit -m "Update puts ($(date -u +%Y-%m-%d))"
+            for i in 1 2 3; do
+              git pull --rebase && git push && exit 0
+              sleep 15
+            done
+            exit 1
+          else
+            echo "No change."
+          fi
