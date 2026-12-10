@@ -1,0 +1,73 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { fetchAll } from './fetch-puts.js';
+
+const NOW = Date.parse('2026-12-09T20:00:00Z');
+const day = (iso) => Date.parse(iso + 'T00:00:00Z') / 1000;
+const EXPS = ['2026-12-18', '2026-12-24', '2027-01-08', '2027-03-19'].map(day);
+const yp = (strike, bid) => ({ strike, bid, ask: bid + 0.1, openInterest: 5, volume: 1, impliedVolatility: 0.3 });
+const chain = (dead) => ({ optionChain: { result: [{
+  quote: { regularMarketPrice: 100, regularMarketTime: NOW / 1000, dividendYield: 2.5 },
+  expirationDates: EXPS, options: [{ puts: [yp(90, dead ? 0 : 1), yp(95, dead ? 0 : 2), yp(100, dead ? 0 : 3)] }] }] } });
+const divs = { chart: { result: [{ events: { dividends: {
+  a: { date: day('2026-06-15'), amount: 0.5 }, b: { date: day('2026-09-15'), amount: 0.5 } } } }] } };
+const irx = { chart: { result: [{ indicators: { quote: [{ close: [4.2, 4.31] }] } }] } };
+const res = (status, body, cookies = []) => ({ ok: status < 300, status, json: async () => body, text: async () => body,
+  headers: { getSetCookie: () => cookies } });
+
+function stub({ dead = [], bad = [], crumbExpiresAfter = Infinity, deadDates = [] } = {}) {
+  const calls = { crumb: 0, options: 0 };
+  const fetchImpl = async (url) => {
+    if (url.startsWith('https://fc.yahoo.com')) return res(404, '', ['A3=d; path=/']);
+    if (url.includes('/getcrumb')) { calls.crumb++; return res(200, 'CR' + calls.crumb); }
+    if (url.includes('/chart/%5EIRX')) return res(200, irx);
+    if (url.includes('/chart/')) return res(200, divs);
+    const t = decodeURIComponent(url.split('/options/')[1].split('?')[0]);
+    calls.options++;
+    if (calls.options > crumbExpiresAfter && url.includes('crumb=CR1')) return res(401, {});
+    if (bad.includes(t)) return res(404, {});
+    const date = Number(new URL(url).searchParams.get('date'));
+    return res(200, chain(dead.includes(t) || deadDates.includes(date)));
+  };
+  return { fetchImpl, calls };
+}
+const opts = (s) => ({ fetchImpl: s.fetchImpl, sleep: async () => {}, now: NOW, declared: [] });
+const TEN = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J'];
+
+test('fetchAll: builds ticker entries with 4 expiries, yield, ex-div and rate', async () => {
+  const r = await fetchAll(['KO'], opts(stub()));
+  const ko = r.tickers.KO;
+  assert.equal(ko.price, 100);
+  assert.equal(ko.divYield, 0.025);
+  assert.equal(ko.expiries.length, 4);
+  assert.deepEqual(ko.expiries[0].puts.map((p) => p[0]), [90, 95, 100]);
+  assert.equal(ko.nextExDiv.est, true);
+  assert.equal(r.rate, 0.0431);
+});
+
+test('fetchAll: dead quotes and bad tickers are left out; over 10% failing throws', async () => {
+  const r = await fetchAll(TEN, opts(stub({ dead: ['A'] })));
+  assert.deepEqual(r.failed, ['A']);
+  assert.equal('A' in r.tickers, false);
+  await assert.rejects(fetchAll(TEN, opts(stub({ bad: ['A', 'B'] }))), /2 of 10/);
+});
+
+test('fetchAll: a 401 refreshes the crumb once and retries', async () => {
+  const s = stub({ crumbExpiresAfter: 3 });
+  const r = await fetchAll(['KO', 'PG'], opts(s));
+  assert.deepEqual(Object.keys(r.tickers), ['KO', 'PG']);
+  assert.equal(s.calls.crumb, 2);
+});
+
+test('fetchAll: rate falls back to 4% when ^IRX fails', async () => {
+  const s = stub();
+  const f = async (url, o) => url.includes('%5EIRX') ? res(500, {}) : s.fetchImpl(url, o);
+  assert.equal((await fetchAll(['KO'], { ...opts(s), fetchImpl: f })).rate, 0.04);
+});
+
+test('fetchAll: a thin expiry with no live bids near the money does not drop the ticker', async () => {
+  const r = await fetchAll(['CSCO'], opts(stub({ deadDates: [EXPS[2]] })));
+  assert.deepEqual(r.failed, []);
+  assert.equal(r.tickers.CSCO.expiries.length, 4);
+  assert.deepEqual(r.tickers.CSCO.expiries[2].puts, []); // nothing bid in that expiry
+});

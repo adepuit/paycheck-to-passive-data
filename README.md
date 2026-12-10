@@ -56,6 +56,25 @@ the data is unavailable once it's more than 4 days old. To pause it without touc
 `PAYERS` is a copy of `POPULAR` in the site repo (`src/lib/dividends.js`): when a payer is
 added there, add it here too (the page shows "no data" for it until then).
 
+## Put chains
+
+A third workflow (`puts.yml`, each weekday at 21:15 UTC, after the US close; GitHub often
+starts scheduled runs hours late, which is fine because quotes hold overnight) writes `puts.json` for the site's **Cash-Secured Put Planner**:
+for each ticker in `PAYERS`, the price, quote time (`asOf`), dividend yield, next ex-dividend
+date (`nextExDiv`: declared from `dividends.json` when there is one, else estimated from Yahoo's
+dividend history, `est: true`), and puts at the expiries nearest 7, 14, 30 and 90 days. Each put
+is `[strike, bid, ask, openInterest, volume, yahooIV]`, strikes 50%-105% of the price with a bid.
+`rate` is the 13-week T-bill yield (^IRX), 4% if it can't be read. The page does the math.
+
+Source is **Yahoo Finance's options endpoint** (no account or key; unofficial; needs a cookie and
+crumb, which `fetch-puts.js` gets each run). A ticker whose quotes near the money look wiped, or
+that errors, is left out of that day's file; if the crumb can't be had or more than 10% of
+tickers fail, the run fails red (GitHub emails the repo owner) and `puts.json` keeps its last-good
+contents. Quotes stay intact after the close and overnight (checked Dec 9-10 2026).
+
+Rollback: `gh workflow disable puts`, then revert the bad `Update puts` commit through a PR; the
+page shows the previous file and its date. `gh workflow enable puts` to resume.
+
 ## Develop
 - `npm test` — unit tests for the transform and both source adapters.
 - `npm run fetch` — fetch live data locally (keyless Nasdaq by default).

@@ -1,0 +1,80 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { pickExpiries, trimPuts, quotesAlive, nextExDiv, validatePutsData } from './puts.js';
+
+const day = (iso) => Date.parse(iso + 'T00:00:00Z') / 1000; // Yahoo epochs are 00:00 UTC of the date
+
+test('pickExpiries: nearest to each target, deduped, sorted, skips today', () => {
+  const now = Date.parse('2026-12-09T20:00:00Z');
+  const exps = ['2026-12-09', '2026-12-11', '2026-12-18', '2026-12-24', '2027-01-08', '2027-01-15', '2027-03-19', '2027-06-18'].map(day);
+  // targets: Dec 16 (7d) -> Dec 18; Dec 23 (14d) -> Dec 24; Jan 8 (30d) -> Jan 8; Mar 9 (90d) -> Mar 19
+  assert.deepEqual(pickExpiries(exps, now), ['2026-12-18', '2026-12-24', '2027-01-08', '2027-03-19'].map(day));
+});
+
+test('pickExpiries: monthly-only chain dedupes to fewer expiries', () => {
+  const now = Date.parse('2026-12-09T20:00:00Z');
+  const exps = ['2026-12-18', '2027-01-15', '2027-02-19', '2027-03-19'].map(day);
+  // 7d and 14d both nearest Dec 18; 30d -> Jan 15; 90d -> Mar 19
+  assert.deepEqual(pickExpiries(exps, now), ['2026-12-18', '2027-01-15', '2027-03-19'].map(day));
+});
+
+test('pickExpiries: empty list -> empty', () => {
+  assert.deepEqual(pickExpiries([], Date.now()), []);
+});
+
+const yp = (strike, bid, ask, extra = {}) => ({ strike, bid, ask, openInterest: 10, volume: 2, impliedVolatility: 0.25, ...extra });
+
+test('trimPuts: keeps 50%-105% of price with bid > 0, as rows sorted by strike', () => {
+  const raw = [yp(40, 0.01, 0.02), yp(50, 0.05, 0.10), yp(90, 1, 1.2), yp(100, 0, 0.5), yp(105, 6, 6.4), yp(106, 7, 7.5),
+    yp(95, 2, 2.2, { openInterest: undefined, volume: undefined })];
+  assert.deepEqual(trimPuts(raw, 100), [
+    [50, 0.05, 0.1, 10, 2, 0.25], [90, 1, 1.2, 10, 2, 0.25], [95, 2, 2.2, 0, 0, 0.25], [105, 6, 6.4, 10, 2, 0.25]]);
+});
+
+test('quotesAlive: false when fewer than half of in-range puts have a bid', () => {
+  assert.equal(quotesAlive([yp(90, 1, 1.1), yp(95, 0, 0), yp(100, 0, 0)], 100), false); // 1 of 3
+  assert.equal(quotesAlive([yp(90, 1, 1.1), yp(95, 2, 2.1), yp(100, 0, 0)], 100), true); // 2 of 3
+  assert.equal(quotesAlive([yp(10, 1, 1.1)], 100), false); // nothing in range
+});
+
+const h = (pairs) => pairs.map(([date, amount]) => ({ date, amount }));
+
+test('nextExDiv: declared future ex-date wins', () => {
+  const hist = h([['2026-06-15', 0.53], ['2026-09-15', 0.53], ['2026-12-01', 0.53]]);
+  assert.deepEqual(nextExDiv(hist, [{ exDate: '2027-03-13', amount: 0.55 }], '2026-12-09'),
+    { date: '2027-03-13', amount: 0.55, est: false });
+});
+
+test('nextExDiv: estimated as last + median gap, rolled past today', () => {
+  // SCHD-like: gaps 105, 91, 91 -> median 91; Sep 23 + 91 = Dec 23
+  const hist = h([['2025-12-10', 0.278], ['2026-03-25', 0.257], ['2026-06-24', 0.253], ['2026-09-23', 0.267]]);
+  assert.deepEqual(nextExDiv(hist, [], '2026-12-09'), { date: '2026-12-23', amount: 0.267, est: true });
+  // monthly, last one long past: keep adding the gap until on/after today
+  const m = h([['2026-08-01', 0.3], ['2026-09-01', 0.3], ['2026-10-01', 0.3]]);
+  assert.equal(nextExDiv(m, [], '2026-12-09').date >= '2026-12-09', true);
+});
+
+test('nextExDiv: past declared dates ignored; under 2 history points and nothing declared -> null', () => {
+  assert.equal(nextExDiv(h([['2026-09-15', 0.5]]), [{ exDate: '2026-12-01', amount: 0.5 }], '2026-12-09'), null);
+});
+
+const good = () => ({ generated: '2026-12-09T21:00:00Z', rate: 0.043, tickers: {
+  KO: { price: 70, asOf: '2026-12-09T21:00:00Z', divYield: 0.029, nextExDiv: null,
+    expiries: [{ date: '2026-12-18', puts: [[65, 0.1, 0.15, 10, 1, 0.2]] }] } } });
+
+test('validatePutsData: accepts good, rejects broken shapes', () => {
+  assert.equal(validatePutsData(good()), true);
+  for (const bad of [
+    (d) => { d.tickers = {}; },
+    (d) => { d.rate = 'x'; },
+    (d) => { d.tickers.KO.price = 0; },
+    (d) => { d.tickers.KO.expiries[0].date = '12/18'; },
+    (d) => { d.tickers.KO.expiries[0].puts[0] = [65, 0.1]; },
+  ]) { const d = good(); bad(d); assert.equal(validatePutsData(d), false); }
+});
+
+test('quotesAlive: a live chain with unbid far strikes still counts (KO, Dec 10 2026)', () => {
+  const ko = [[82.5, 0], [84, 0], [85, 0.01], [86, 0], [87, 0], [88, 0], [89, 0], [90, 0.05], [92, 0.17], [94, 0.44], [95, 0.75],
+    [96, 1.09], [97, 1.52], [98, 2.05], [99, 2.69], [100, 3.55], [60, 0], [65, 0], [70, 0], [75, 0], [80, 0]].map(([k, b]) => yp(k, b, b + 0.05));
+  assert.equal(quotesAlive(ko, 96.08), true);
+});
