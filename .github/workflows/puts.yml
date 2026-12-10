@@ -1,8 +1,8 @@
 name: puts
 on:
+  schedule:
+    - cron: '15 21 * * 1-5'   # after the US close in winter and summer; quotes hold overnight
   workflow_dispatch:
-  push:
-    branches: [puts-feed]   # temporary: lets the branch run before merge (dispatch needs master)
 permissions:
   contents: write
 # Its own group: sharing another workflow's would let a queued run of one cancel a pending run
@@ -21,14 +21,7 @@ jobs:
           node-version: '20'
       - name: Fetch put chains
         run: node fetch-puts.js
-      - name: Upload puts.json (branch runs)
-        if: github.event_name == 'push'
-        uses: actions/upload-artifact@v4
-        with:
-          name: puts-json
-          path: puts.json
       - name: Commit if changed
-        if: github.event_name != 'push'
         run: |
           git add puts.json
           if ! git diff --cached --quiet; then

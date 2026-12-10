@@ -58,7 +58,8 @@ added there, add it here too (the page shows "no data" for it until then).
 
 ## Put chains
 
-A third workflow (`puts.yml`) writes `puts.json` for the site's **Cash-Secured Put Planner**:
+A third workflow (`puts.yml`, each weekday at 21:15 UTC, after the US close; GitHub often
+starts scheduled runs hours late, which is fine because quotes hold overnight) writes `puts.json` for the site's **Cash-Secured Put Planner**:
 for each ticker in `PAYERS`, the price, quote time (`asOf`), dividend yield, next ex-dividend
 date (`nextExDiv`: declared from `dividends.json` when there is one, else estimated from Yahoo's
 dividend history, `est: true`), and puts at the expiries nearest 7, 14, 30 and 90 days. Each put
