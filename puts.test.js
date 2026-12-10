@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { pickExpiries, trimPuts, quotesAlive, nextExDiv } from './puts.js';
+import { pickExpiries, trimPuts, quotesAlive, nextExDiv, validatePutsData } from './puts.js';
 
 const day = (iso) => Date.parse(iso + 'T00:00:00Z') / 1000; // Yahoo epochs are 00:00 UTC of the date
 
@@ -56,4 +56,19 @@ test('nextExDiv: estimated as last + median gap, rolled past today', () => {
 
 test('nextExDiv: past declared dates ignored; under 2 history points and nothing declared -> null', () => {
   assert.equal(nextExDiv(h([['2026-09-15', 0.5]]), [{ exDate: '2026-12-01', amount: 0.5 }], '2026-12-09'), null);
+});
+
+const good = () => ({ generated: '2026-12-09T21:00:00Z', rate: 0.043, tickers: {
+  KO: { price: 70, asOf: '2026-12-09T21:00:00Z', divYield: 0.029, nextExDiv: null,
+    expiries: [{ date: '2026-12-18', puts: [[65, 0.1, 0.15, 10, 1, 0.2]] }] } } });
+
+test('validatePutsData: accepts good, rejects broken shapes', () => {
+  assert.equal(validatePutsData(good()), true);
+  for (const bad of [
+    (d) => { d.tickers = {}; },
+    (d) => { d.rate = 'x'; },
+    (d) => { d.tickers.KO.price = 0; },
+    (d) => { d.tickers.KO.expiries[0].date = '12/18'; },
+    (d) => { d.tickers.KO.expiries[0].puts[0] = [65, 0.1]; },
+  ]) { const d = good(); bad(d); assert.equal(validatePutsData(d), false); }
 });

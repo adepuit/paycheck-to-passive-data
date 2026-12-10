@@ -59,3 +59,18 @@ export function nextExDiv(history, declared, todayIso) {
   while (next < today) next += gap;
   return { date: isoOf(next), amount: h.at(-1).amount, est: true };
 }
+
+const ISO_DAY = /^\d{4}-\d\d-\d\d$/;
+const okTime = (s) => typeof s === 'string' && !Number.isNaN(Date.parse(s));
+const okRow = (r) => Array.isArray(r) && r.length === 6 && r.slice(0, 3).every(Number.isFinite);
+const okExDiv = (x) => x === null || (x && ISO_DAY.test(x.date) && Number.isFinite(x.amount) && typeof x.est === 'boolean');
+const okTicker = (t) => t && t.price > 0 && okTime(t.asOf) && Number.isFinite(t.divYield) && t.divYield >= 0 &&
+  okExDiv(t.nextExDiv) && Array.isArray(t.expiries) &&
+  t.expiries.every((e) => e && ISO_DAY.test(e.date) && Array.isArray(e.puts) && e.puts.every(okRow));
+
+// Shape check before puts.json is written (the site page runs the same rules).
+export function validatePutsData(d) {
+  if (!d || typeof d !== 'object' || !okTime(d.generated) || !Number.isFinite(d.rate)) return false;
+  const t = d.tickers && typeof d.tickers === 'object' ? Object.values(d.tickers) : [];
+  return t.length > 0 && t.every(okTicker);
+}
