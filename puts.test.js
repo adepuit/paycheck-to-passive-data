@@ -72,3 +72,9 @@ test('validatePutsData: accepts good, rejects broken shapes', () => {
     (d) => { d.tickers.KO.expiries[0].puts[0] = [65, 0.1]; },
   ]) { const d = good(); bad(d); assert.equal(validatePutsData(d), false); }
 });
+
+test('quotesAlive: a live chain with unbid far strikes still counts (KO, Dec 10 2026)', () => {
+  const ko = [[82.5, 0], [84, 0], [85, 0.01], [86, 0], [87, 0], [88, 0], [89, 0], [90, 0.05], [92, 0.17], [94, 0.44], [95, 0.75],
+    [96, 1.09], [97, 1.52], [98, 2.05], [99, 2.69], [100, 3.55], [60, 0], [65, 0], [70, 0], [75, 0], [80, 0]].map(([k, b]) => yp(k, b, b + 0.05));
+  assert.equal(quotesAlive(ko, 96.08), true);
+});

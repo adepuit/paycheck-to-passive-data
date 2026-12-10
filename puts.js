@@ -33,10 +33,12 @@ export function trimPuts(puts, price) {
     .sort((a, b) => a[0] - b[0]);
 }
 
-// False when the chain looks wiped (market closed, holiday): fewer than half of the puts in
-// range have a bid, or none are in range.
+// False when the chain looks wiped: fewer than half of the puts near the money (95%-105% of
+// the price) have a bid, or there are none. Far strikes often have no bid on a live chain
+// (KO on Dec 10 2026: 15 of 34 bid in 50%-105%, 14 of 17 in 90%-105%), so only the band where
+// a live market always quotes is checked.
 export function quotesAlive(puts, price) {
-  const near = puts.filter((p) => inRange(p, price));
+  const near = puts.filter((p) => p.strike >= 0.95 * price && p.strike <= HI * price);
   return near.length > 0 && near.filter((p) => p.bid > 0).length / near.length >= 0.5;
 }
 
