@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { PUT_TICKERS } from './puts-tickers.js';
-import { pickExpiries, trimPuts, trimCalls, quotesAlive, nextExDiv, nextEarnings, validatePutsData } from './puts.js';
+import { pickExpiries, trimPuts, trimCalls, quotesAlive, nextExDiv, nextEarnings, validatePutsData, validateCallsData } from './puts.js';
 
 // Yahoo's options endpoint is unofficial and needs a cookie + crumb (fc.yahoo.com sets the
 // cookie, getcrumb returns the crumb). If it starts refusing, this fails red and the last-good
@@ -14,7 +14,6 @@ const MAX_FAIL_SHARE = 0.10;
 const FALLBACK_RATE = 0.04;
 const Y = 'https://query1.finance.yahoo.com';
 const UA = 'Mozilla/5.0';
-const OUT = new URL('./puts.json', import.meta.url);
 const DIVIDENDS = new URL('./dividends.json', import.meta.url);
 
 const defaultSleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -154,6 +153,32 @@ export async function fetchAll(tickers, { fetchImpl = fetch, sleep = defaultSlee
   return { rate, puts, calls };
 }
 
+// Writes each side's file if few enough tickers failed and it validates. Returns the sides that
+// were not written ('puts', 'calls'), so a broken side never blocks the other.
+export function writeFeeds({ rate, puts, calls }, total, { write, generated }) {
+  const bad = [];
+  for (const [name, side, validate] of [['puts.json', puts, validatePutsData], ['calls.json', calls, validateCallsData]]) {
+    const d = { generated, rate, tickers: side.tickers };
+    if (sideOk(side.failed, total) && validate(d)) write(name, d);
+    else bad.push(name.replace('.json', ''));
+  }
+  return bad;
+}
+
+// One run: fetch, write what passes, log. Returns the exit code: 1 when either side wasn't written.
+export async function runFetch({ fetchAll, tickers, write, log = console.log, declared = [], names = {} }) {
+  const started = Date.now();
+  const r = await fetchAll(tickers, { declared, names });
+  const bad = writeFeeds(r, tickers.length, { write, generated: new Date().toISOString() });
+  for (const key of ['puts', 'calls']) {
+    const side = r[key];
+    log(`${bad.includes(key) ? 'NOT written' : 'wrote'} ${key}.json: ${Object.keys(side.tickers).length} tickers, failed: [${side.failed.join(', ')}]`);
+  }
+  log(`rate ${r.rate}, ${Math.round((Date.now() - started) / 1000)} s`);
+  if (bad.length) console.error('not written: ' + bad.join(', '));
+  return bad.length ? 1 : 0;
+}
+
 async function main() {
   let declared = [];
   try {
@@ -161,15 +186,10 @@ async function main() {
   } catch (err) {
     console.warn('dividends.json:', err.message);
   }
-  const started = Date.now();
-  const total = Object.keys(PUT_TICKERS).length;
-  const { rate, puts } = await fetchAll(Object.keys(PUT_TICKERS), { declared, names: PUT_TICKERS });
-  const { tickers, failed } = puts;
-  if (!sideOk(failed, total)) throw new Error(`${failed.length} of ${total} tickers failed`);
-  const d = { generated: new Date().toISOString(), rate, tickers };
-  if (!validatePutsData(d)) throw new Error('puts.json failed validation; not written');
-  writeFileSync(OUT, JSON.stringify(d));
-  console.log(`wrote puts.json: ${Object.keys(tickers).length} tickers, failed: [${failed.join(', ')}], rate ${rate}, ${Math.round((Date.now() - started) / 1000)} s`);
+  process.exitCode = await runFetch({
+    fetchAll, tickers: Object.keys(PUT_TICKERS), declared, names: PUT_TICKERS,
+    write: (name, d) => writeFileSync(new URL('./' + name, import.meta.url), JSON.stringify(d)),
+  });
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

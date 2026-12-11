@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fetchAll, sideOk } from './fetch-puts.js';
+import { fetchAll, sideOk, writeFeeds, runFetch } from './fetch-puts.js';
 
 const NOW = Date.parse('2026-12-09T20:00:00Z');
 const day = (iso) => Date.parse(iso + 'T00:00:00Z') / 1000;
@@ -102,4 +102,26 @@ test('fetchAll: dead calls drop a ticker from calls only', async () => {
   assert.equal(r.calls.tickers.B, undefined);
   assert.deepEqual(r.calls.failed, ['B']);
   assert.deepEqual(r.puts.failed, []);
+});
+
+test('writeFeeds: each passing side is written; a failing side is reported and not written', () => {
+  const entry = (key) => ({ price: 100, asOf: '2026-12-09T20:00:00Z', divYield: 0.025, nextExDiv: null, expiries: [{ date: '2026-12-18', [key]: [[100, 1, 1.1, 5, 1, 0.3]] }] });
+  const written = {};
+  const write = (name, d) => { written[name] = d; };
+  const bad = writeFeeds({ rate: 0.04, puts: { tickers: { KO: entry('puts') }, failed: [] }, calls: { tickers: {}, failed: ['KO'] } }, 1,
+    { write, generated: '2026-12-09T21:00:00Z' });
+  assert.deepEqual(Object.keys(written), ['puts.json']);
+  assert.equal(written['puts.json'].tickers.KO.price, 100);
+  assert.deepEqual(bad, ['calls']);
+  const w2 = {};
+  assert.deepEqual(writeFeeds({ rate: 0.04, puts: { tickers: { KO: entry('puts') }, failed: [] }, calls: { tickers: { KO: entry('calls') }, failed: [] } }, 1,
+    { write: (n, d) => { w2[n] = d; }, generated: '2026-12-09T21:00:00Z' }), []);
+  assert.deepEqual(Object.keys(w2).sort(), ['calls.json', 'puts.json']);
+});
+
+test('runFetch: a failing side gives exit code 1 and still writes the other file', async () => {
+  const written = [];
+  const fake = async () => ({ rate: 0.04, puts: { tickers: { KO: { price: 100, asOf: '2026-12-09T20:00:00Z', divYield: 0, nextExDiv: null, expiries: [] } }, failed: [] }, calls: { tickers: {}, failed: ['KO'] } });
+  assert.equal(await runFetch({ fetchAll: fake, tickers: ['KO'], write: (n) => written.push(n), log: () => {} }), 1);
+  assert.deepEqual(written, ['puts.json']);
 });
