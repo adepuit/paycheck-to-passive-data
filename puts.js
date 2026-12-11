@@ -88,13 +88,17 @@ const okRow = (r) => Array.isArray(r) && r.length === 6 && r.slice(0, 3).every(N
 const okExDiv = (x) => x === null || (x && ISO_DAY.test(x.date) && Number.isFinite(x.amount) && typeof x.est === 'boolean');
 const okEarnings = (x) => x === undefined || x === null || (x && ISO_DAY.test(x.date) && typeof x.est === 'boolean');
 const okName = (n) => n === undefined || (typeof n === 'string' && n.length > 0);
-const okTicker = (t) => t && t.price > 0 && okName(t.name) && okTime(t.asOf) && Number.isFinite(t.divYield) && t.divYield >= 0 &&
+// key: 'puts' or 'calls', the list each expiry carries.
+const okTicker = (t, key) => t && t.price > 0 && okName(t.name) && okTime(t.asOf) && Number.isFinite(t.divYield) && t.divYield >= 0 &&
   okExDiv(t.nextExDiv) && okEarnings(t.nextEarnings) && Array.isArray(t.expiries) &&
-  t.expiries.every((e) => e && ISO_DAY.test(e.date) && Array.isArray(e.puts) && e.puts.every(okRow));
+  t.expiries.every((e) => e && ISO_DAY.test(e.date) && Array.isArray(e[key]) && e[key].every(okRow));
 
-// Shape check before puts.json is written (the site page runs the same rules).
-export function validatePutsData(d) {
+function validateFeed(d, key) {
   if (!d || typeof d !== 'object' || !okTime(d.generated) || !Number.isFinite(d.rate)) return false;
   const t = d.tickers && typeof d.tickers === 'object' ? Object.values(d.tickers) : [];
-  return t.length > 0 && t.every(okTicker);
+  return t.length > 0 && t.every((x) => okTicker(x, key));
 }
+
+// Shape checks before puts.json / calls.json are written (the site pages run the same rules).
+export const validatePutsData = (d) => validateFeed(d, 'puts');
+export const validateCallsData = (d) => validateFeed(d, 'calls');

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { pickExpiries, trimPuts, trimCalls, quotesAlive, nextExDiv, nextEarnings, validatePutsData } from './puts.js';
+import { pickExpiries, trimPuts, trimCalls, quotesAlive, nextExDiv, nextEarnings, validatePutsData, validateCallsData } from './puts.js';
 
 const day = (iso) => Date.parse(iso + 'T00:00:00Z') / 1000; // Yahoo epochs are 00:00 UTC of the date
 
@@ -116,4 +116,13 @@ test('quotesAlive works on calls: the 95%-105% band must be at least half bid', 
   const c = (strike, bid) => ({ strike, bid });
   assert.equal(quotesAlive([c(95, 6), c(100, 3), c(105, 0), c(150, 0)], 100), true);
   assert.equal(quotesAlive([c(95, 0), c(100, 0), c(105, 1)], 100), false);
+});
+
+test('validateCallsData: like puts, with calls per expiry', () => {
+  const tk = (exp) => ({ price: 70, asOf: '2026-12-09T21:00:00Z', divYield: 0.03, nextExDiv: null, expiries: [exp] });
+  const feed = (exp) => ({ generated: '2026-12-09T21:00:00Z', rate: 0.04, tickers: { KO: tk(exp) } });
+  assert.equal(validateCallsData(feed({ date: '2027-01-08', calls: [[75, 0.5, 0.6, 1, 1, 0.2]] })), true);
+  assert.equal(validateCallsData(feed({ date: '2027-01-08', puts: [[75, 0.5, 0.6, 1, 1, 0.2]] })), false);
+  assert.equal(validateCallsData(feed({ date: '2027-01-08', calls: [[75, 0.5]] })), false);
+  assert.equal(validatePutsData(feed({ date: '2027-01-08', calls: [[75, 0.5, 0.6, 1, 1, 0.2]] })), false);
 });
