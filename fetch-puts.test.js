@@ -4,7 +4,7 @@ import { fetchAll, sideOk, writeFeeds, runFetch } from './fetch-puts.js';
 
 const NOW = Date.parse('2026-12-09T20:00:00Z');
 const day = (iso) => Date.parse(iso + 'T00:00:00Z') / 1000;
-const EXPS = ['2026-12-18', '2026-12-24', '2027-01-08', '2027-03-19'].map(day);
+const EXPS = ['2026-12-18', '2026-12-24', '2027-01-15', '2027-03-19'].map(day);
 const yp = (strike, bid) => ({ strike, bid, ask: bid + 0.1, openInterest: 5, volume: 1, impliedVolatility: 0.3 });
 const yc = (strike, bid) => ({ strike, bid, ask: bid + 0.1, openInterest: 5, volume: 1, impliedVolatility: 0.3 });
 const chain = (dead, deadCalls) => ({ optionChain: { result: [{

@@ -5,16 +5,31 @@ export const TARGET_DAYS = [7, 14, 30, 45, 60, 90];
 
 const utcDate = (ms) => new Date(ms).toISOString().slice(0, 10);
 
-// Yahoo expiry epochs (00:00 UTC of the expiry date) nearest to 7, 14, 30, 45, 60 and 90 days from now.
-// Expiries on or before today are skipped; thin monthly-only chains dedupe to fewer.
+// Standard monthly expiries: the third Friday (day 15-21), or the Thursday before it when the
+// Friday is a market holiday and isn't listed (Juneteenth, Good Friday).
+function monthlies(epochs) {
+  const out = [];
+  for (const e of epochs) {
+    const d = new Date(e * 1000), dom = d.getUTCDate(), dow = d.getUTCDay();
+    if (dow === 5 && dom >= 15 && dom <= 21) out.push(e);
+    else if (dow === 4 && dom >= 14 && dom <= 20 && !epochs.includes(e + 86400)) out.push(e);
+  }
+  return out;
+}
+
+const nearest = (list, target) => list.reduce((a, e) => (a === null || Math.abs(e * 1000 - target) < Math.abs(a * 1000 - target) ? e : a), null);
+
+// Yahoo expiry epochs (00:00 UTC of the expiry date): the nearest to 7 and 14 days from now
+// (weeklies welcome), then the standard monthly nearest to 30, 45, 60 and 90 days (any expiry
+// when a chain lists no monthlies). Expiries on or before today are skipped; duplicates merge.
 export function pickExpiries(epochs, nowMs) {
   const today = utcDate(nowMs);
   const future = epochs.filter((e) => utcDate(e * 1000) > today).sort((a, b) => a - b);
+  const monthly = monthlies(future);
   const picked = new Set();
   for (const days of TARGET_DAYS) {
-    const target = nowMs + days * DAY_MS;
-    let best = null;
-    for (const e of future) if (best === null || Math.abs(e * 1000 - target) < Math.abs(best * 1000 - target)) best = e;
+    const pool = days >= 30 && monthly.length ? monthly : future;
+    const best = nearest(pool, nowMs + days * DAY_MS);
     if (best !== null) picked.add(best);
   }
   return [...picked].sort((a, b) => a - b);
