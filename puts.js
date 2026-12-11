@@ -33,12 +33,23 @@ export function trimPuts(puts, price) {
     .sort((a, b) => a[0] - b[0]);
 }
 
-// False when the chain looks wiped: fewer than half of the puts near the money (95%-105% of
+const CALL_LO = 0.95, CALL_HI = 2;
+
+// Yahoo call objects -> the same rows, strikes 95%-200% of the price with a live bid, sorted by
+// strike. 200% reaches the ~10%-called strike at 90 days for implied volatility up to ~130%.
+export function trimCalls(calls, price) {
+  return calls
+    .filter((p) => p.strike >= CALL_LO * price && p.strike <= CALL_HI * price && p.bid > 0)
+    .map((p) => [p.strike, p.bid, p.ask, p.openInterest ?? 0, p.volume ?? 0, round(p.impliedVolatility, 4)])
+    .sort((a, b) => a[0] - b[0]);
+}
+
+// Puts or calls. False when the chain looks wiped: fewer than half of the options near the money (95%-105% of
 // the price) have a bid, or there are none. Far strikes often have no bid on a live chain
 // (KO on Dec 10 2026: 15 of 34 bid in 50%-105%, 14 of 17 in 90%-105%), so only the band where
 // a live market always quotes is checked.
-export function quotesAlive(puts, price) {
-  const near = puts.filter((p) => p.strike >= 0.95 * price && p.strike <= HI * price);
+export function quotesAlive(opts, price) {
+  const near = opts.filter((p) => p.strike >= 0.95 * price && p.strike <= HI * price);
   return near.length > 0 && near.filter((p) => p.bid > 0).length / near.length >= 0.5;
 }
 

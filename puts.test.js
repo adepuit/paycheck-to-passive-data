@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { pickExpiries, trimPuts, quotesAlive, nextExDiv, nextEarnings, validatePutsData } from './puts.js';
+import { pickExpiries, trimPuts, trimCalls, quotesAlive, nextExDiv, nextEarnings, validatePutsData } from './puts.js';
 
 const day = (iso) => Date.parse(iso + 'T00:00:00Z') / 1000; // Yahoo epochs are 00:00 UTC of the date
 
@@ -104,4 +104,16 @@ test('validatePutsData: name may be absent or a string', () => {
   assert.equal(validatePutsData(feed(undefined)), true);
   assert.equal(validatePutsData(feed('NVIDIA')), true);
   assert.equal(validatePutsData(feed(42)), false);
+});
+
+test('trimCalls keeps calls 95%-200% of the price with a bid, as rows sorted by strike', () => {
+  const c = (strike, bid) => ({ strike, bid, ask: bid + 0.1, openInterest: 3, volume: 1, impliedVolatility: 0.31234 });
+  assert.deepEqual(trimCalls([c(210, 0.05), c(94, 7), c(150, 0.4), c(95, 6), c(200, 0.1), c(120, 0)], 100),
+    [[95, 6, 6.1, 3, 1, 0.3123], [150, 0.4, 0.5, 3, 1, 0.3123], [200, 0.1, 0.2, 3, 1, 0.3123]]);
+});
+
+test('quotesAlive works on calls: the 95%-105% band must be at least half bid', () => {
+  const c = (strike, bid) => ({ strike, bid });
+  assert.equal(quotesAlive([c(95, 6), c(100, 3), c(105, 0), c(150, 0)], 100), true);
+  assert.equal(quotesAlive([c(95, 0), c(100, 0), c(105, 1)], 100), false);
 });
