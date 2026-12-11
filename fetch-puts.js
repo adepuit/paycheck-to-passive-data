@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { PUT_TICKERS } from './puts-tickers.js';
-import { pickExpiries, trimPuts, quotesAlive, nextExDiv, nextEarnings, validatePutsData } from './puts.js';
+import { pickExpiries, trimPuts, trimCalls, quotesAlive, nextExDiv, nextEarnings, validatePutsData } from './puts.js';
 
 // Yahoo's options endpoint is unofficial and needs a cookie + crumb (fc.yahoo.com sets the
 // cookie, getcrumb returns the crumb). If it starts refusing, this fails red and the last-good
@@ -69,17 +69,22 @@ async function fetchTicker(t, { getJson, sleep, now, declared }) {
   // A wiped market (holiday, quotes cleared) kills every expiry at once; a thin chain can have
   // one expiry with no strikes or bids near the money (CSCO, NOBL on Dec 10 2026). So the ticker
   // fails only when no expiry has live quotes; a dead expiry is kept with whatever is bid.
-  const expiries = [];
-  let alive = false;
+  // Puts and calls come in the same response and are judged separately: a side with no live
+  // quotes on any expiry is null, and the ticker is left out of that side's file only.
+  const putExp = [], callExp = [];
+  let putsAlive = false, callsAlive = false;
   for (const e of pickExpiries(base.expirationDates || [], now)) {
     await sleep(GAP_MS);
     const r = (await getJson(`/v7/finance/options/${sym}?date=${e}`, true)).optionChain?.result?.[0];
     const puts = r?.options?.[0]?.puts || [];
-    if (quotesAlive(puts, price)) alive = true;
-    expiries.push({ date: isoDay(e), puts: trimPuts(puts, price) });
+    const calls = r?.options?.[0]?.calls || [];
+    if (quotesAlive(puts, price)) putsAlive = true;
+    if (quotesAlive(calls, price)) callsAlive = true;
+    putExp.push({ date: isoDay(e), puts: trimPuts(puts, price) });
+    callExp.push({ date: isoDay(e), calls: trimCalls(calls, price) });
   }
-  if (!expiries.length) throw new Error('no expiries');
-  if (!alive) throw new Error('dead quotes on every expiry');
+  if (!putExp.length) throw new Error('no expiries');
+  if (!putsAlive && !callsAlive) throw new Error('dead quotes on every expiry');
   let history = [];
   try {
     await sleep(GAP_MS);
@@ -89,12 +94,15 @@ async function fetchTicker(t, { getJson, sleep, now, declared }) {
     console.warn(t, 'dividend history:', err.message);
   }
   return {
-    price,
-    asOf: new Date((q.regularMarketTime || now / 1000) * 1000).toISOString(),
-    divYield: Math.round(((q.dividendYield ?? 0) / 100) * 10000) / 10000,
-    nextExDiv: nextExDiv(history, declared.filter((d) => d.symbol === t), new Date(now).toISOString().slice(0, 10)),
-    nextEarnings: nextEarnings(q, new Date(now).toISOString().slice(0, 10)),
-    expiries,
+    common: {
+      price,
+      asOf: new Date((q.regularMarketTime || now / 1000) * 1000).toISOString(),
+      divYield: Math.round(((q.dividendYield ?? 0) / 100) * 10000) / 10000,
+      nextExDiv: nextExDiv(history, declared.filter((d) => d.symbol === t), new Date(now).toISOString().slice(0, 10)),
+      nextEarnings: nextEarnings(q, new Date(now).toISOString().slice(0, 10)),
+    },
+    puts: putsAlive ? putExp : null,
+    calls: callsAlive ? callExp : null,
   };
 }
 
@@ -109,28 +117,41 @@ async function fetchRate(getJson) {
   return FALLBACK_RATE;
 }
 
-// Fetches every ticker in turn. A ticker that fails (bad response, dead quotes) is left out and
-// logged; the run fails if the crumb can't be had or more than 10% of tickers fail, so a
-// mostly-broken run never replaces a good file.
+// True when few enough tickers failed on a side for its file to replace the last good one.
+export const sideOk = (failed, total) => failed.length / total <= MAX_FAIL_SHARE;
+
+// Fetches every ticker in turn, into a puts side and a calls side. A ticker that fails (bad
+// response, dead quotes) is left out of the side(s) it failed on and logged. Only a missing
+// crumb throws; whether each side is good enough to write is sideOk's call.
 export async function fetchAll(tickers, { fetchImpl = fetch, sleep = defaultSleep, now = Date.now(), declared = [], names = {} } = {}) {
   const { session, getJson } = client(fetchImpl, sleep);
   await session();
   const rate = await fetchRate(getJson);
-  const out = {};
-  const failed = [];
+  const puts = { tickers: {}, failed: [] };
+  const calls = { tickers: {}, failed: [] };
   for (const t of tickers) {
     await sleep(GAP_MS);
+    let got;
     try {
-      out[t] = await fetchTicker(t, { getJson, sleep, now, declared });
-      if (names[t]) out[t].name = names[t];
+      got = await fetchTicker(t, { getJson, sleep, now, declared });
     } catch (err) {
       if (err.message === 'No Yahoo crumb') throw err;
       console.warn(t, err.message);
-      failed.push(t);
+      puts.failed.push(t);
+      calls.failed.push(t);
+      continue;
+    }
+    for (const [side, key] of [[puts, 'puts'], [calls, 'calls']]) {
+      if (!got[key]) {
+        console.warn(t, `dead ${key} quotes on every expiry`);
+        side.failed.push(t);
+        continue;
+      }
+      side.tickers[t] = { ...got.common, expiries: got[key] };
+      if (names[t]) side.tickers[t].name = names[t];
     }
   }
-  if (failed.length / tickers.length > MAX_FAIL_SHARE) throw new Error(`${failed.length} of ${tickers.length} tickers failed`);
-  return { tickers: out, failed, rate };
+  return { rate, puts, calls };
 }
 
 async function main() {
@@ -141,7 +162,10 @@ async function main() {
     console.warn('dividends.json:', err.message);
   }
   const started = Date.now();
-  const { tickers, failed, rate } = await fetchAll(Object.keys(PUT_TICKERS), { declared, names: PUT_TICKERS });
+  const total = Object.keys(PUT_TICKERS).length;
+  const { rate, puts } = await fetchAll(Object.keys(PUT_TICKERS), { declared, names: PUT_TICKERS });
+  const { tickers, failed } = puts;
+  if (!sideOk(failed, total)) throw new Error(`${failed.length} of ${total} tickers failed`);
   const d = { generated: new Date().toISOString(), rate, tickers };
   if (!validatePutsData(d)) throw new Error('puts.json failed validation; not written');
   writeFileSync(OUT, JSON.stringify(d));
