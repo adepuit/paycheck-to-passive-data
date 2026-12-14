@@ -19,20 +19,31 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
-      - name: Fetch put chains
+      - name: Fetch put and call chains
         run: node fetch-puts.js
       - name: Commit if changed
+        # Runs even when the fetch went red: it writes each side that passed, so a broken calls
+        # side never stops puts.json being saved (and the reverse). One commit per file, so either
+        # can be reverted alone.
+        if: ${{ !cancelled() }}
         run: |
-          git add puts.json
-          if ! git diff --cached --quiet; then
-            git config user.name "earnings-bot"
-            git config user.email "actions@github.com"
-            git commit -m "Update puts ($(date -u +%Y-%m-%d))"
-            for i in 1 2 3; do
-              git pull --rebase && git push && exit 0
-              sleep 15
-            done
-            exit 1
-          else
+          git config user.name "earnings-bot"
+          git config user.email "actions@github.com"
+          made=0
+          for f in puts calls; do
+            [ -f "$f.json" ] || continue
+            git add "$f.json"
+            if ! git diff --cached --quiet; then
+              git commit -m "Update $f ($(date -u +%Y-%m-%d))"
+              made=1
+            fi
+          done
+          if [ "$made" = 0 ]; then
             echo "No change."
+            exit 0
           fi
+          for i in 1 2 3; do
+            git pull --rebase && git push && exit 0
+            sleep 15
+          done
+          exit 1

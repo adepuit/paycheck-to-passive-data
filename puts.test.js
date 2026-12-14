@@ -1,15 +1,29 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { pickExpiries, trimPuts, quotesAlive, nextExDiv, nextEarnings, validatePutsData } from './puts.js';
+import { pickExpiries, trimPuts, trimCalls, quotesAlive, nextExDiv, nextEarnings, validatePutsData, validateCallsData } from './puts.js';
 
 const day = (iso) => Date.parse(iso + 'T00:00:00Z') / 1000; // Yahoo epochs are 00:00 UTC of the date
 
-test('pickExpiries: nearest to each target, deduped, sorted, skips today', () => {
+test('pickExpiries: nearest for 7 and 14 days; the standard monthly for 30, 45, 60 and 90', () => {
   const now = Date.parse('2026-12-09T20:00:00Z');
   const exps = ['2026-12-09', '2026-12-11', '2026-12-18', '2026-12-24', '2027-01-08', '2027-01-15', '2027-01-22', '2027-01-29', '2027-02-05', '2027-02-19', '2027-03-19', '2027-06-18'].map(day);
-  // targets: Dec 16 (7d) -> Dec 18; Dec 23 (14d) -> Dec 24; Jan 8 (30d) -> Jan 8;
-  // Jan 23 (45d) -> Jan 22; Feb 7 (60d) -> Feb 5; Mar 9 (90d) -> Mar 19
-  assert.deepEqual(pickExpiries(exps, now), ['2026-12-18', '2026-12-24', '2027-01-08', '2027-01-22', '2027-02-05', '2027-03-19'].map(day));
+  // 7d -> Dec 18; 14d -> Dec 24 (weekly); monthlies (third Fridays) Dec 18, Jan 15, Feb 19, Mar 19, Jun 18:
+  // 30d (Jan 8) and 45d (Jan 23) -> Jan 15; 60d (Feb 7) -> Feb 19; 90d (Mar 9) -> Mar 19.
+  // The weeklies Jan 8, Jan 22 and Feb 5 are nearer their targets but are passed over.
+  assert.deepEqual(pickExpiries(exps, now), ['2026-12-18', '2026-12-24', '2027-01-15', '2027-02-19', '2027-03-19'].map(day));
+});
+test('pickExpiries: a holiday monthly on Thursday counts; a Thursday daily beside its Friday does not', () => {
+  const now = Date.parse('2026-05-15T20:00:00Z');
+  // Jun 19 2026 (third Friday) is Juneteenth, so June's monthly is Thu Jun 18. In July both
+  // Thu Jul 16 (a daily) and Fri Jul 17 (the monthly) are listed.
+  const exps = ['2026-05-22', '2026-05-29', '2026-06-12', '2026-06-18', '2026-06-26', '2026-07-16', '2026-07-17', '2026-08-21'].map(day);
+  // 7d -> May 22; 14d -> May 29; 30d (Jun 14) and 45d (Jun 29) -> Jun 18; 60d (Jul 14) -> Jul 17; 90d (Aug 13) -> Aug 21
+  assert.deepEqual(pickExpiries(exps, now), ['2026-05-22', '2026-05-29', '2026-06-18', '2026-07-17', '2026-08-21'].map(day));
+});
+test('pickExpiries: no monthlies listed -> nearest expiry for every target', () => {
+  const now = Date.parse('2026-12-09T20:00:00Z');
+  const exps = ['2026-12-11', '2026-12-24', '2027-01-08', '2027-01-22', '2027-02-05', '2027-03-05'].map(day);
+  assert.deepEqual(pickExpiries(exps, now), ['2026-12-11', '2026-12-24', '2027-01-08', '2027-01-22', '2027-02-05', '2027-03-05'].map(day));
 });
 test('pickExpiries: monthly-only chain dedupes to fewer expiries', () => {
   const now = Date.parse('2026-12-09T20:00:00Z');
@@ -104,4 +118,25 @@ test('validatePutsData: name may be absent or a string', () => {
   assert.equal(validatePutsData(feed(undefined)), true);
   assert.equal(validatePutsData(feed('NVIDIA')), true);
   assert.equal(validatePutsData(feed(42)), false);
+});
+
+test('trimCalls keeps calls 95%-200% of the price with a bid, as rows sorted by strike', () => {
+  const c = (strike, bid) => ({ strike, bid, ask: bid + 0.1, openInterest: 3, volume: 1, impliedVolatility: 0.31234 });
+  assert.deepEqual(trimCalls([c(210, 0.05), c(94, 7), c(150, 0.4), c(95, 6), c(200, 0.1), c(120, 0)], 100),
+    [[95, 6, 6.1, 3, 1, 0.3123], [150, 0.4, 0.5, 3, 1, 0.3123], [200, 0.1, 0.2, 3, 1, 0.3123]]);
+});
+
+test('quotesAlive works on calls: the 95%-105% band must be at least half bid', () => {
+  const c = (strike, bid) => ({ strike, bid });
+  assert.equal(quotesAlive([c(95, 6), c(100, 3), c(105, 0), c(150, 0)], 100), true);
+  assert.equal(quotesAlive([c(95, 0), c(100, 0), c(105, 1)], 100), false);
+});
+
+test('validateCallsData: like puts, with calls per expiry', () => {
+  const tk = (exp) => ({ price: 70, asOf: '2026-12-09T21:00:00Z', divYield: 0.03, nextExDiv: null, expiries: [exp] });
+  const feed = (exp) => ({ generated: '2026-12-09T21:00:00Z', rate: 0.04, tickers: { KO: tk(exp) } });
+  assert.equal(validateCallsData(feed({ date: '2027-01-08', calls: [[75, 0.5, 0.6, 1, 1, 0.2]] })), true);
+  assert.equal(validateCallsData(feed({ date: '2027-01-08', puts: [[75, 0.5, 0.6, 1, 1, 0.2]] })), false);
+  assert.equal(validateCallsData(feed({ date: '2027-01-08', calls: [[75, 0.5]] })), false);
+  assert.equal(validatePutsData(feed({ date: '2027-01-08', calls: [[75, 0.5, 0.6, 1, 1, 0.2]] })), false);
 });

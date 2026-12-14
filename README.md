@@ -68,14 +68,22 @@ options quote, New York date; `null` for ETFs), and puts at the expiries nearest
 is `[strike, bid, ask, openInterest, volume, yahooIV]`, strikes 50%-105% of the price with a bid.
 `rate` is the 13-week T-bill yield (^IRX), 4% if it can't be read. The page does the math.
 
-Source is **Yahoo Finance's options endpoint** (no account or key; unofficial; needs a cookie and
-crumb, which `fetch-puts.js` gets each run). A ticker whose quotes near the money look wiped, or
-that errors, is left out of that day's file; if the crumb can't be had or more than 10% of
-tickers fail, the run fails red (GitHub emails the repo owner) and `puts.json` keeps its last-good
-contents. Quotes stay intact after the close and overnight (checked Dec 9-10 2026).
+The same run writes `calls.json` for the site's **Covered Call Planner**, from the same Yahoo
+responses (no extra requests): the same tickers and ticker fields, with `calls` in place of
+`puts` per expiry, strikes 95%-200% of the price with a bid (200% reaches the ~10%-called strike
+at 90 days up to ~130% implied volatility).
 
-Rollback: `gh workflow disable puts`, then revert the bad `Update puts` commit through a PR; the
-page shows the previous file and its date. `gh workflow enable puts` to resume.
+Source is **Yahoo Finance's options endpoint** (no account or key; unofficial; needs a cookie and
+crumb, which `fetch-puts.js` gets each run). Puts and calls are judged separately. A ticker
+whose puts (or calls) near the money look wiped is left out of that side's file only; one that
+errors is left out of both. Each file is checked on its own: if more than 10% of tickers fail on
+a side, or it fails validation, that file keeps its last-good contents, the other file is still
+written and committed, and the run turns red (GitHub emails the repo owner). If the crumb can't
+be had, neither file changes. Quotes stay intact after the close and overnight (checked Dec 9-10 2026).
+
+Rollback: `gh workflow disable puts` (stops both files), then revert the bad `Update puts` or
+`Update calls` commit through a PR (they are separate commits, so one side can be rolled back
+alone); the page shows the previous file and its date. `gh workflow enable puts` to resume.
 
 ## Develop
 - `npm test` — unit tests for the transform and both source adapters.
