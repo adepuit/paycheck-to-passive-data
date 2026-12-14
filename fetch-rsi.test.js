@@ -34,3 +34,11 @@ test('throws when more than 10% fail or SPY/TQQQ fails', async () => {
   const spyDown = async (url) => url.includes('/chart/SPY?') ? { ok: false, status: 500 } : ok(body());
   await assert.rejects(fetchAllSeries(['SPY', 'TQQQ', ...'ABCDEFGHIJKLMNOPQRST'.split('')], { fetchImpl: spyDown, sleep: noSleep }), /SPY/);
 });
+
+test('asks Yahoo for a class share with a dash and keys it with the dot', async () => {
+  const asked = [];
+  const fetchImpl = async (url) => { asked.push(url.split('/chart/')[1].split('?')[0]); return ok(body()); };
+  const r = await fetchAllSeries(['SPY', 'TQQQ', 'BF.B'], { fetchImpl, sleep: noSleep });
+  assert.ok(asked.includes('BF-B'));
+  assert.ok('BF.B' in r.series);
+});

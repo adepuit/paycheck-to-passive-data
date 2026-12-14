@@ -1,6 +1,6 @@
 import { writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { PAYERS, LEVERAGED } from './rsi-tickers.js';
+import { PAYERS, LEVERAGED, yahooSymbol } from './rsi-tickers.js';
 import { parseChart, toRsiData, validateRsiData } from './rsi.js';
 
 // Yahoo's keyless chart endpoint is unofficial: if it starts refusing, this fails red and
@@ -18,7 +18,7 @@ const OUT = new URL('./rsi.json', import.meta.url);
 const defaultSleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function getSeries(t, fetchImpl, sleep) {
-  const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(t)}?range=2y&interval=1d`;
+  const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(yahooSymbol(t))}?range=2y&interval=1d`;
   let last = 'network error';
   for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
     let res = null;
