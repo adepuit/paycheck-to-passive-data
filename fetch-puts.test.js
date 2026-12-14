@@ -125,3 +125,11 @@ test('runFetch: a failing side gives exit code 1 and still writes the other file
   assert.equal(await runFetch({ fetchAll: fake, tickers: ['KO'], write: (n) => written.push(n), log: () => {} }), 1);
   assert.deepEqual(written, ['puts.json']);
 });
+
+test('fetchAll: asks Yahoo for a class share with a dash and keys it with the dot', async () => {
+  const s = stub();
+  const asked = [];
+  const r = await fetchAll(['BF.B'], { ...opts(s), fetchImpl: async (url) => { asked.push(url); return s.fetchImpl(url); } });
+  assert.ok(asked.some((u) => u.includes('/options/BF-B')) && asked.some((u) => u.includes('/chart/BF-B')));
+  assert.ok(r.puts.tickers['BF.B'] && r.calls.tickers['BF.B']);
+});

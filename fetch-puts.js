@@ -1,3 +1,4 @@
+import { yahooSymbol } from './rsi-tickers.js';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { PUT_TICKERS } from './puts-tickers.js';
@@ -60,7 +61,7 @@ function client(fetchImpl, sleep) {
 }
 
 async function fetchTicker(t, { getJson, sleep, now, declared }) {
-  const sym = encodeURIComponent(t);
+  const sym = encodeURIComponent(yahooSymbol(t));
   const base = (await getJson(`/v7/finance/options/${sym}`, true)).optionChain?.result?.[0];
   const q = base?.quote;
   if (!q || !(q.regularMarketPrice > 0)) throw new Error('no quote');

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseChart, toRsiData, validateRsiData, roundPrice } from './rsi.js';
-import { PAYERS, LEVERAGED } from './rsi-tickers.js';
+import { PAYERS, LEVERAGED, yahooSymbol } from './rsi-tickers.js';
 
 const chart = (ts, close, adj, meta = { shortName: 'Direxion Daily Semiconductor Bull 3X Shares' }) => ({
   chart: { result: [{ meta, timestamp: ts, indicators: { quote: [{ close }], adjclose: [{ adjclose: adj }] } }], error: null },
@@ -26,8 +26,14 @@ test('parseChart falls back to close when adjclose is missing, and throws on an 
   assert.throws(() => parseChart({}), /Unexpected/);
 });
 
-test('ticker lists: 96 payers incl. BNL and SPY, 20 leveraged, no overlap', () => {
-  assert.equal(Object.keys(PAYERS).length, 96);
+const ARISTOCRATS = ('AOS ABT ABBV AFL APD ALB AMCR ADM ATO ADP BDX BRO BF.B CAH CAT CHRW CVX CB CHD CINF CTAS CLX KO CL ED DOV '
+  + 'ECL EMR ERIE ES ESS EXPD XOM FDS FAST FRT BEN GD GPC HRL ITW IBM SJM JNJ KMB LIN LOW MKC MCD MDT NEE NDSN NUE PNR PEP '
+  + 'PPG PG O ROP SPGI SHW SWK SYY TROW TGT GWW WMT WST').split(' '); // NOBL holdings, Dec 11 2026
+
+test('ticker lists: 143 payers incl. BNL, SPY and all 68 Dividend Aristocrats, 20 leveraged, no overlap', () => {
+  assert.equal(ARISTOCRATS.length, 68);
+  for (const t of ARISTOCRATS) assert.ok(PAYERS[t], t);
+  assert.equal(Object.keys(PAYERS).length, 143);
   assert.ok(PAYERS.BNL && PAYERS.SPY);
   assert.equal(LEVERAGED.length, 20);
   assert.ok(LEVERAGED.every((t) => !PAYERS[t]));
@@ -67,4 +73,9 @@ test('validateRsiData rejects wrong shapes', () => {
   assert.equal(validateRsiData({ ...ok, tickers: {} }), false);
   assert.equal(validateRsiData({ ...ok, tickers: { SPY: { start: 0, c: [1, 2], a: [1] } } }), false); // c/a length mismatch
   assert.equal(validateRsiData({ ...ok, tickers: { SPY: { start: 1, c: [1], a: [1] } } }), false);   // start + length > dates
+});
+
+test('yahooSymbol: a class share dot is a dash on Yahoo', () => {
+  assert.equal(yahooSymbol('BF.B'), 'BF-B');
+  assert.equal(yahooSymbol('KO'), 'KO');
 });
