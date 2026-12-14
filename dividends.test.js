@@ -96,3 +96,12 @@ test('validateDividendsData requires shape and at least one dividend', () => {
   assert.equal(validateDividendsData({ ...good, generated: 5 }), false);
   assert.equal(validateDividendsData({ ...good, dividends: [{ symbol: 'KO' }] }), false);
 });
+
+test('validateDividendsData: declared is optional, may be empty, rows need symbol and exDate', () => {
+  const base = { generated: 'x', window: { from: 'a', to: 'b' }, dividends: [{ symbol: 'KO', exDate: '2026-11-13' }] };
+  assert.equal(validateDividendsData(base), true);
+  assert.equal(validateDividendsData({ ...base, declared: [] }), true);
+  assert.equal(validateDividendsData({ ...base, declared: [{ symbol: 'KO', exDate: '2027-03-13' }] }), true);
+  assert.equal(validateDividendsData({ ...base, declared: [{ symbol: 'KO' }] }), false);
+  assert.equal(validateDividendsData({ ...base, declared: 'nope' }), false);
+});
