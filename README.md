@@ -27,6 +27,10 @@ preferred (NYSE, Nasdaq, NYSE Arca, Cboe, NYSE American) with an ex-dividend dat
 30 days ago through 30 days ahead. Past rows have already gone ex; future rows show up
 once declared, so later days are sparser (most are announced 2–4 weeks ahead). USD only; OTC and foreign lines are left out.
 
+It also carries `declared`: every dividend declared in the last 14 days, whatever its
+ex-date (the site's weekly Raise Report reads it). If that one query fails, the file is
+still written without `declared`.
+
 Source is **Polygon.io's free tier** (Nasdaq's dividend calendar only covers
 Nasdaq-listed securities). One-time setup:
 

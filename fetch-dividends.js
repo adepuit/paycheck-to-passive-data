@@ -4,6 +4,7 @@ import { todayET, addDaysISO } from './earnings.js';
 import { toTickerMap, toDividendsData, validateDividendsData } from './dividends.js';
 
 const DAYS = 30; // announced ex-dates through a month out (sparse past ~3 weeks: declared late)
+const DECLARED_DAYS = 14; // declared lately, any ex-date: the site's Raise Report
 const PAST_DAYS = 30; // keep a month of past ex-dates for the calendar, like earnings
 const MIN_TICKERS = 8000; // measured ~13,250 US-listed tickers; far fewer means a truncated list
 const API = 'https://api.polygon.io';
@@ -59,7 +60,7 @@ export async function fetchAllPages(url, { token, fetchImpl = fetch, sleep = def
 
 // --- main entry ---
 
-export async function fetchDividends({ token, fetchImpl = fetch, now = todayET(), sleep = defaultSleep } = {}) {
+export async function fetchDividends({ token, fetchImpl = fetch, now = todayET(), sleep = defaultSleep, warn = console.warn } = {}) {
   if (!token) throw new Error('POLYGON_API_KEY is not set');
   const opts = { token, fetchImpl, sleep };
   const from = addDaysISO(now, -PAST_DAYS);
@@ -69,6 +70,16 @@ export async function fetchDividends({ token, fetchImpl = fetch, now = todayET()
   const tickers = toTickerMap(await fetchAllPages(`${API}/v3/reference/tickers?market=stocks&active=true&limit=1000`, opts));
   if (tickers.size < MIN_TICKERS) throw new Error(`Polygon ticker list too short (${tickers.size})`);
   const data = toDividendsData(rows, tickers, WATCHLIST, now, DAYS, PAST_DAYS);
+  // Dividends declared in the last DECLARED_DAYS, whatever their ex-date (the site's Raise Report
+  // reads them). Optional: if this query fails the file is still written without it, so the
+  // calendar never goes stale over it (the Raise Report then skips the week).
+  try {
+    await sleep(PAGE_GAP_MS);
+    const declRows = await fetchAllPages(`${API}/v3/reference/dividends?declaration_date.gte=${addDaysISO(now, -DECLARED_DAYS)}&limit=1000`, opts);
+    data.declared = toDividendsData(declRows, tickers, WATCHLIST, now, 400, 400).dividends;
+  } catch (err) {
+    warn(`fetch-dividends: declared skipped (${err.message})`);
+  }
   if (!validateDividendsData(data)) throw new Error('Produced dividends data failed validation');
   return data;
 }
@@ -78,7 +89,7 @@ if (process.argv[1] === new URL(import.meta.url).pathname) {
   fetchDividends({ token: process.env.POLYGON_API_KEY })
     .then((data) => {
       writeFileSync(OUT, JSON.stringify(data) + '\n'); // compact, like earnings.json
-      console.log(`wrote ${data.dividends.length} dividends for ${data.window.from}..${data.window.to}`);
+      console.log(`wrote ${data.dividends.length} dividends for ${data.window.from}..${data.window.to}, ${data.declared ? data.declared.length : 'no'} declared lately`);
     })
     .catch((err) => { console.error('fetch-dividends failed:', err.message); process.exit(1); });
 }

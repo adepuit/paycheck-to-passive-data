@@ -80,5 +80,8 @@ export function validateDividendsData(d) {
   if (!d.window || typeof d.window.from !== 'string' || typeof d.window.to !== 'string') return false;
   if (typeof d.generated !== 'string') return false;
   if (!Array.isArray(d.dividends) || d.dividends.length === 0) return false;
-  return d.dividends.every((x) => x && typeof x.symbol === 'string' && typeof x.exDate === 'string');
+  const row = (x) => x && typeof x.symbol === 'string' && typeof x.exDate === 'string';
+  // declared (optional): declared in the last 14 days, any ex-date; may be empty.
+  if (d.declared !== undefined && !(Array.isArray(d.declared) && d.declared.every(row))) return false;
+  return d.dividends.every(row);
 }
