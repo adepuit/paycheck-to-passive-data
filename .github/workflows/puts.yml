@@ -1,7 +1,10 @@
 name: puts
 on:
   schedule:
-    - cron: '15 21 * * 1-5'   # after the US close in winter and summer; quotes hold overnight
+    # GitHub can start a scheduled run 12+ hours late (Dec 16 2026: 21:15 ran at 09:30, quotes
+    # wiped). The midday run is the backup; a run that finds every quote wiped off-hours stays green.
+    - cron: '30 19 * * 1-5'   # mid-session: 14:30 ET in winter, 15:30 in summer
+    - cron: '15 21 * * 1-5'   # after the US close in winter and summer
   workflow_dispatch:
 permissions:
   contents: write
@@ -15,8 +18,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: '20'
       - name: Fetch put and call chains

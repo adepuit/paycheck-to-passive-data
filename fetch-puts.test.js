@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fetchAll, sideOk, writeFeeds, runFetch } from './fetch-puts.js';
+import { fetchAll, sideOk, writeFeeds, runFetch, marketOpen } from './fetch-puts.js';
 
 const NOW = Date.parse('2026-12-09T20:00:00Z');
 const day = (iso) => Date.parse(iso + 'T00:00:00Z') / 1000;
@@ -132,4 +132,33 @@ test('fetchAll: asks Yahoo for a class share with a dash and keys it with the do
   const r = await fetchAll(['BF.B'], { ...opts(s), fetchImpl: async (url) => { asked.push(url); return s.fetchImpl(url); } });
   assert.ok(asked.some((u) => u.includes('/options/BF-B')) && asked.some((u) => u.includes('/chart/BF-B')));
   assert.ok(r.puts.tickers['BF.B'] && r.calls.tickers['BF.B']);
+});
+
+test('fetchAll: tickers with dead quotes on every expiry are listed in dead', async () => {
+  const r = await fetchAll(TEN, opts(stub({ dead: ['A'], bad: ['B'] })));
+  assert.deepEqual(r.dead, ['A']);
+});
+
+test('marketOpen: weekday regular session in New York only', () => {
+  assert.equal(marketOpen(new Date('2026-12-16T09:30:00Z')), false); // Wed 4:30 ET
+  assert.equal(marketOpen(new Date('2026-12-16T14:30:00Z')), true);  // Wed 9:30 ET
+  assert.equal(marketOpen(new Date('2026-12-16T20:59:00Z')), true);  // Wed 15:59 ET
+  assert.equal(marketOpen(new Date('2026-12-16T21:00:00Z')), false); // Wed 16:00 ET
+  assert.equal(marketOpen(new Date('2026-07-15T13:30:00Z')), true);  // summer 9:30 EDT
+  assert.equal(marketOpen(new Date('2026-12-19T15:00:00Z')), false); // Saturday
+});
+
+const allDead = async () => ({ rate: 0.04, dead: ['KO'], puts: { tickers: {}, failed: ['KO'] }, calls: { tickers: {}, failed: ['KO'] } });
+
+test('runFetch: every ticker dead outside market hours is a closed market: exit 0, nothing written', async () => {
+  const written = [], logs = [];
+  const code = await runFetch({ fetchAll: allDead, tickers: ['KO'], write: (n) => written.push(n), log: (m) => logs.push(m), now: () => new Date('2026-12-16T09:30:00Z') });
+  assert.equal(code, 0);
+  assert.deepEqual(written, []);
+  assert.ok(logs.some((m) => /market closed/.test(m)));
+});
+
+test('runFetch: every ticker dead during market hours still fails red', async () => {
+  const code = await runFetch({ fetchAll: allDead, tickers: ['KO'], write: () => {}, log: () => {}, now: () => new Date('2026-12-16T15:00:00Z') });
+  assert.equal(code, 1);
 });
