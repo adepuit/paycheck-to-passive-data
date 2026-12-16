@@ -15,6 +15,7 @@ const MAX_FAIL_SHARE = 0.10;
 const FALLBACK_RATE = 0.04;
 const Y = 'https://query1.finance.yahoo.com';
 const UA = 'Mozilla/5.0';
+const DEAD = 'dead quotes on every expiry';
 const DIVIDENDS = new URL('./dividends.json', import.meta.url);
 
 const defaultSleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -84,7 +85,7 @@ async function fetchTicker(t, { getJson, sleep, now, declared }) {
     callExp.push({ date: isoDay(e), calls: trimCalls(calls, price) });
   }
   if (!putExp.length) throw new Error('no expiries');
-  if (!putsAlive && !callsAlive) throw new Error('dead quotes on every expiry');
+  if (!putsAlive && !callsAlive) throw new Error(DEAD);
   let history = [];
   try {
     await sleep(GAP_MS);
@@ -129,6 +130,7 @@ export async function fetchAll(tickers, { fetchImpl = fetch, sleep = defaultSlee
   const rate = await fetchRate(getJson);
   const puts = { tickers: {}, failed: [] };
   const calls = { tickers: {}, failed: [] };
+  const dead = [];
   for (const t of tickers) {
     await sleep(GAP_MS);
     let got;
@@ -136,6 +138,7 @@ export async function fetchAll(tickers, { fetchImpl = fetch, sleep = defaultSlee
       got = await fetchTicker(t, { getJson, sleep, now, declared });
     } catch (err) {
       if (err.message === 'No Yahoo crumb') throw err;
+      if (err.message === DEAD) dead.push(t);
       console.warn(t, err.message);
       puts.failed.push(t);
       calls.failed.push(t);
@@ -151,7 +154,15 @@ export async function fetchAll(tickers, { fetchImpl = fetch, sleep = defaultSlee
       if (names[t]) side.tickers[t].name = names[t];
     }
   }
-  return { rate, puts, calls };
+  return { rate, puts, calls, dead };
+}
+
+// True during the NYSE regular session (Mon-Fri 9:30-16:00 New York time; holidays not known).
+export function marketOpen(d) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short', hour: 'numeric', minute: 'numeric', hourCycle: 'h23' })
+    .formatToParts(d).map((x) => [x.type, x.value]));
+  const min = Number(p.hour) * 60 + Number(p.minute);
+  return !['Sat', 'Sun'].includes(p.weekday) && min >= 570 && min < 960;
 }
 
 // Writes each side's file if few enough tickers failed and it validates. Returns the sides that
@@ -167,9 +178,16 @@ export function writeFeeds({ rate, puts, calls }, total, { write, generated }) {
 }
 
 // One run: fetch, write what passes, log. Returns the exit code: 1 when either side wasn't written.
-export async function runFetch({ fetchAll, tickers, write, log = console.log, declared = [], names = {} }) {
+// Every ticker dead outside the regular session means Yahoo has wiped quotes for the night (a
+// scheduled run GitHub started hours late, Dec 16 2026): nothing is written and the run stays
+// green. The same during the session is a real breakage and goes red.
+export async function runFetch({ fetchAll, tickers, write, log = console.log, declared = [], names = {}, now = () => new Date() }) {
   const started = Date.now();
   const r = await fetchAll(tickers, { declared, names });
+  if ((r.dead || []).length === tickers.length && !marketOpen(now())) {
+    log(`market closed: quotes wiped on all ${tickers.length} tickers; kept last-good puts.json and calls.json`);
+    return 0;
+  }
   const bad = writeFeeds(r, tickers.length, { write, generated: new Date().toISOString() });
   for (const key of ['puts', 'calls']) {
     const side = r[key];

@@ -62,8 +62,8 @@ added there, add it here too (the page shows "no data" for it until then).
 
 ## Put chains
 
-A third workflow (`puts.yml`, each weekday at 21:15 UTC, after the US close; GitHub often
-starts scheduled runs hours late, which is fine because quotes hold overnight) writes `puts.json` for the site's **Cash-Secured Put Planner**:
+A third workflow (`puts.yml`, each weekday at 19:30 UTC, mid-session, and 21:15 UTC, after the
+US close; GitHub often starts scheduled runs hours late, so there are two) writes `puts.json` for the site's **Cash-Secured Put Planner**:
 for each ticker in `PUT_TICKERS` (`puts-tickers.js`: the `PAYERS` list plus `TOP_OPTIONS`, the
 stocks and ETFs with the most-traded options), its name, the price, quote time (`asOf`), dividend yield, next ex-dividend
 date (`nextExDiv`: declared from `dividends.json` when there is one, else estimated from Yahoo's
@@ -83,7 +83,11 @@ whose puts (or calls) near the money look wiped is left out of that side's file 
 errors is left out of both. Each file is checked on its own: if more than 10% of tickers fail on
 a side, or it fails validation, that file keeps its last-good contents, the other file is still
 written and committed, and the run turns red (GitHub emails the repo owner). If the crumb can't
-be had, neither file changes. Quotes stay intact after the close and overnight (checked Dec 9-10 2026).
+be had, neither file changes. Quotes stay intact after the close and into the evening (checked
+Dec 9-10 2026) but can be wiped by early morning (Dec 16 2026, 04:30 ET). A run that finds every
+ticker wiped outside the regular session (Mon-Fri 9:30-16:00 New York) writes nothing and stays
+green; the same during the session turns red. Market holidays aren't known, so the midday run
+goes red on one.
 
 Rollback: `gh workflow disable puts` (stops both files), then revert the bad `Update puts` or
 `Update calls` commit through a PR (they are separate commits, so one side can be rolled back
