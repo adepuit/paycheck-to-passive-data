@@ -1,4 +1,5 @@
 import { readFileSync, writeFileSync } from 'node:fs';
+import { execFile } from 'node:child_process';
 import { WATCHLIST } from './watchlist.js';
 import { todayET, addDaysISO, toEarningsData, mergePrevious, validateEarningsData } from './earnings.js';
 
@@ -74,15 +75,38 @@ export function weekdayWindow(now, days, pastDays = 0) {
   return out;
 }
 
+// Nasdaq's bot protection stopped answering Node's own HTTP client in Dec 2026 (every
+// request hung until it timed out), but still answers curl over HTTP/2 when the request
+// carries Accept-Language. So Nasdaq is fetched through curl, with a short timeout.
+const CURL_TIMEOUT_S = 20;
+export function curlFetch(url, { headers = {} } = {}) {
+  const args = ['-s', '--compressed', '-m', String(CURL_TIMEOUT_S), '-w', '\n%{http_code}'];
+  for (const [k, v] of Object.entries(headers)) args.push('-H', `${k}: ${v}`);
+  args.push(url);
+  return new Promise((resolve, reject) => {
+    execFile('curl', args, { maxBuffer: 64 * 1024 * 1024 }, (err, stdout) => {
+      if (err) return reject(err);
+      const cut = stdout.lastIndexOf('\n');
+      const status = Number(stdout.slice(cut + 1));
+      const body = stdout.slice(0, cut);
+      resolve({ ok: status >= 200 && status < 300, status, json: async () => JSON.parse(body) });
+    });
+  });
+}
+
+// Stop early when the first few days all fail: Nasdaq is blocking, not having a bad day.
+const GIVE_UP_AFTER = 3;
+
 // --- source adapters (each returns a Finnhub-shaped { earningsCalendar: [...] }) ---
 
-async function fetchFromNasdaq(now, days, pastDays, fetchImpl) {
+async function fetchFromNasdaq(now, days, pastDays, fetchImpl = curlFetch) {
   const dates = weekdayWindow(now, days, pastDays);
-  const headers = { 'User-Agent': 'Mozilla/5.0', 'Accept': 'application/json' };
+  const headers = { 'User-Agent': 'Mozilla/5.0', 'Accept': 'application/json', 'Accept-Language': 'en-US,en;q=0.9' };
   const earningsCalendar = [];
   const missingDays = [];
   let ok = 0;
   for (const date of dates) {
+    if (ok === 0 && missingDays.length >= GIVE_UP_AFTER) break;
     try {
       const res = await fetchImpl(`https://api.nasdaq.com/api/calendar/earnings?date=${date}`, { headers });
       if (!res.ok) { missingDays.push(date); continue; }
@@ -111,10 +135,10 @@ async function fetchFromFinnhub(token, now, days, pastDays, fetchImpl) {
 // --- main entry ---
 
 // `previous` is the last earnings.json, used to fill what the provider drops for past days.
-export async function fetchEarnings({ source = DEFAULT_SOURCE, token, fetchImpl = fetch, now = todayET(), previous = null } = {}) {
+export async function fetchEarnings({ source = DEFAULT_SOURCE, token, fetchImpl, now = todayET(), previous = null } = {}) {
   const raw = source === 'finnhub'
-    ? await fetchFromFinnhub(token, now, DAYS, PAST_DAYS, fetchImpl)
-    : await fetchFromNasdaq(now, DAYS, PAST_DAYS, fetchImpl);
+    ? await fetchFromFinnhub(token, now, DAYS, PAST_DAYS, fetchImpl || fetch)
+    : await fetchFromNasdaq(now, DAYS, PAST_DAYS, fetchImpl || curlFetch);
   const data = mergePrevious(toEarningsData(raw, WATCHLIST, now, DAYS, PAST_DAYS), previous, raw.missingDays);
   if (!validateEarningsData(data)) throw new Error('Produced data failed validation');
   return data;
