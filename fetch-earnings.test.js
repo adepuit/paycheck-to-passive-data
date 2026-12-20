@@ -121,3 +121,21 @@ test('fetchEarnings keeps the past month and fills gaps from the previous file',
   assert.equal(nflx.eps, 0.87);
   assert.equal(nflx.surprise, 6.1);
 });
+
+test('fetchEarnings(nasdaq) gives up after the first 3 days all fail', async () => {
+  let calls = 0;
+  const stub = async () => { calls += 1; throw new Error('timeout'); };
+  await assert.rejects(fetchEarnings({ source: 'nasdaq', fetchImpl: stub, now: '2026-07-20' }), /All Nasdaq requests failed/);
+  assert.equal(calls, 3);
+});
+
+test('fetchEarnings(nasdaq) keeps going past failures once a day has worked', async () => {
+  let calls = 0;
+  const stub = async () => {
+    calls += 1;
+    if (calls === 1) return { ok: true, json: async () => ({ data: { rows: [] } }) };
+    return { ok: false, status: 500, json: async () => ({}) };
+  };
+  await fetchEarnings({ source: 'nasdaq', fetchImpl: stub, now: '2026-07-20' }).catch(() => {});
+  assert.ok(calls > 3);
+});
