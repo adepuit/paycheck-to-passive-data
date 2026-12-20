@@ -76,8 +76,7 @@ export function weekdayWindow(now, days, pastDays = 0) {
 }
 
 // Nasdaq's bot protection stopped answering Node's own HTTP client in Dec 2026 (every
-// request hung until it timed out), but still answers curl over HTTP/2 when the request
-// carries Accept-Language. So Nasdaq is fetched through curl, with a short timeout.
+// request hung until it timed out), but still answers curl over HTTP/2 with a browser's headers. So Nasdaq is fetched through curl, with a short timeout.
 const CURL_TIMEOUT_S = 20;
 export function curlFetch(url, { headers = {} } = {}) {
   const args = ['-s', '--compressed', '-m', String(CURL_TIMEOUT_S), '-w', '\n%{http_code}'];
@@ -101,7 +100,18 @@ const GIVE_UP_AFTER = 3;
 
 async function fetchFromNasdaq(now, days, pastDays, fetchImpl = curlFetch) {
   const dates = weekdayWindow(now, days, pastDays);
-  const headers = { 'User-Agent': 'Mozilla/5.0', 'Accept': 'application/json', 'Accept-Language': 'en-US,en;q=0.9' };
+  // From a GitHub runner only the full set a browser sends gets through (Dec 2026); fewer
+  // headers work from a home connection but are refused there.
+  const headers = {
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+    'Accept': 'application/json, text/plain, */*',
+    'Accept-Language': 'en-US,en;q=0.9',
+    'Origin': 'https://www.nasdaq.com',
+    'Referer': 'https://www.nasdaq.com/',
+    'Sec-Fetch-Site': 'same-site',
+    'Sec-Fetch-Mode': 'cors',
+    'Sec-Fetch-Dest': 'empty',
+  };
   const earningsCalendar = [];
   const missingDays = [];
   let ok = 0;
